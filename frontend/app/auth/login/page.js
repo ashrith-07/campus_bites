@@ -6,9 +6,28 @@ import { useAuth } from '@/contexts/AuthContext';
 import { safeNext } from '@/lib/navigation';
 import Link from 'next/link';
 
-// Optional public demo account, shown only when both are configured.
-const DEMO_EMAIL = process.env.NEXT_PUBLIC_DEMO_VENDOR_EMAIL;
-const DEMO_PASSWORD = process.env.NEXT_PUBLIC_DEMO_VENDOR_PASSWORD;
+// Public demo logins. The backend seed (prisma/seed.js, DEMO_ACCOUNTS) creates
+// these exact accounts, so keep the two lists in sync.
+// Set NEXT_PUBLIC_DEMO_LOGIN=off to hide the box.
+const SHOW_DEMO = process.env.NEXT_PUBLIC_DEMO_LOGIN !== 'off';
+const DEMO_ACCOUNTS = [
+  {
+    role: 'CUSTOMER',
+    label: 'Customer',
+    icon: '🎓',
+    hint: 'Browse, order and track',
+    email: 'demo.student@campusbites.app',
+    password: 'DemoStudent@123',
+  },
+  {
+    role: 'VENDOR',
+    label: 'Vendor',
+    icon: '👨‍🍳',
+    hint: 'Manage orders and menu',
+    email: 'demo.vendor@campusbites.app',
+    password: 'DemoVendor@123',
+  },
+];
 
 export default function LoginPage() {
   // useSearchParams needs a Suspense boundary in the App Router.
@@ -49,12 +68,9 @@ function LoginForm() {
     setLoading(false);
   };
 
-  
-  const fillDemoCredentials = () => {
-    setFormData({
-      email: DEMO_EMAIL,
-      password: DEMO_PASSWORD
-    });
+  const fillDemo = (account) => {
+    setFormData({ email: account.email, password: account.password });
+    setError('');
   };
 
   return (
@@ -71,37 +87,41 @@ function LoginForm() {
           </div>
         )}
 
-        {DEMO_EMAIL && DEMO_PASSWORD && (
-        <div className="mb-6 p-4 bg-gradient-to-r from-secondary/10 to-secondary/5 border-2 border-secondary/30 rounded-xl">
-          <div className="flex items-start gap-3">
-            <div className="flex-shrink-0 w-8 h-8 bg-secondary rounded-full flex items-center justify-center">
-              <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
-              </svg>
+        {SHOW_DEMO && (
+          <div className="mb-6 rounded-xl border border-secondary/30 bg-secondary/5 p-4">
+            <div className="mb-3">
+              <h2 className="text-sm font-bold text-foreground">Try the demo</h2>
+              <p className="text-xs text-muted-foreground">Pick an account to fill in the form, then sign in.</p>
             </div>
-            <div className="flex-1">
-              <h3 className="text-sm font-bold text-foreground mb-1">Demo Vendor Account</h3>
-              <p className="text-xs text-muted-foreground mb-2">Try the vendor dashboard with demo credentials</p>
-              <div className="bg-background/50 rounded-lg p-2 mb-2 font-mono text-xs">
-                <div className="flex items-center gap-2 mb-1">
-                  <span className="text-muted-foreground">Email:</span>
-                  <span className="text-foreground font-semibold">{DEMO_EMAIL}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-muted-foreground">Pass:</span>
-                  <span className="text-foreground font-semibold">{DEMO_PASSWORD}</span>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={fillDemoCredentials}
-                className="text-xs bg-secondary text-white px-3 py-1.5 rounded-lg font-semibold hover:opacity-90 transition-opacity"
-              >
-                Auto-fill Demo Credentials
-              </button>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {DEMO_ACCOUNTS.map((account) => {
+                const selected = formData.email === account.email;
+                return (
+                  <button
+                    key={account.role}
+                    type="button"
+                    onClick={() => fillDemo(account)}
+                    aria-pressed={selected}
+                    aria-label={`Use the ${account.label.toLowerCase()} demo account`}
+                    className={`rounded-lg border-2 bg-background p-3 text-left transition-colors hover:border-secondary ${
+                      selected ? 'border-secondary' : 'border-border'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                      <span aria-hidden="true">{account.icon}</span>
+                      {account.label}
+                    </span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">{account.hint}</span>
+                    <span className="mt-2 block break-all font-mono text-[11px] leading-relaxed text-foreground/80">
+                      {account.email}
+                      <br />
+                      {account.password}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
-        </div>
         )}
 
         {error && (

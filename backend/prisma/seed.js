@@ -6,11 +6,21 @@
 // Vendor account: set SEED_VENDOR_EMAIL and SEED_VENDOR_PASSWORD (and
 // optionally SEED_VENDOR_NAME). Signup always creates customers, so this is
 // how the first vendor gets created.
+//
+// Demo accounts: a demo customer and a demo vendor are created (and their
+// passwords reset) on every run, matching the "Try the demo" buttons on the
+// login page. Set SEED_DEMO_ACCOUNTS=false to skip them.
 require('dotenv').config();
 const bcrypt = require('bcryptjs');
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
 const RESET = process.argv.includes('--reset');
+
+// Keep in sync with DEMO_ACCOUNTS in frontend/app/auth/login/page.js.
+const DEMO_ACCOUNTS = [
+  { email: 'demo.student@campusbites.app', password: 'DemoStudent@123', name: 'Demo Student', role: 'CUSTOMER' },
+  { email: 'demo.vendor@campusbites.app', password: 'DemoVendor@123', name: 'Campus Bites Kitchen (Demo)', role: 'VENDOR' },
+];
 
 async function main() {
   console.log('🌱 Starting seed...');
@@ -319,6 +329,19 @@ async function main() {
         },
       });
       console.log(`Vendor account ready: ${email}`);
+    }
+
+    if (process.env.SEED_DEMO_ACCOUNTS !== 'false') {
+      for (const account of DEMO_ACCOUNTS) {
+        const passwordHash = await bcrypt.hash(account.password, 10);
+        await prisma.user.upsert({
+          where: { email: account.email },
+          // Reset the password and role so the published demo login always works.
+          update: { passwordHash, role: account.role, name: account.name },
+          create: { email: account.email, name: account.name, passwordHash, role: account.role },
+        });
+        console.log(`Demo ${account.role.toLowerCase()} ready: ${account.email}`);
+      }
     }
     
     const allItems = await prisma.menuItem.findMany({
