@@ -57,6 +57,21 @@ app.use('/api/upload', uploadRouter);
 app.use('/api/store', storeRouter);
 app.use('/api/pusher', pusherRouter);
 
+// Maps a database connection error to a short, secret-free reason so a
+// misconfigured deploy can be diagnosed from /api/health alone.
+const dbFailureReason = (error) => {
+  const code = error?.errorCode || error?.code;
+  const message = error?.message || '';
+  if (/Environment variable not found: DATABASE_URL/i.test(message)) return 'database_url_missing';
+  if (code === 'P1012' || code === 'P1013' || /must start with the protocol/i.test(message)) return 'invalid_database_url';
+  if (code === 'P1000' || /authentication failed|password authentication/i.test(message)) return 'authentication_failed';
+  if (code === 'P1003' || /database .* does not exist/i.test(message)) return 'database_does_not_exist';
+  if (['P1001', 'P1002', 'P1017'].includes(code) || /can't reach database server|timed out/i.test(message)) {
+    return 'database_unreachable';
+  }
+  return 'unknown';
+};
+
 // Liveness + readiness: verifies the database is reachable. Used by the
 // Docker HEALTHCHECK and uptime monitors.
 app.get('/api/health', async (req, res) => {
@@ -64,8 +79,9 @@ app.get('/api/health', async (req, res) => {
     await prisma.$queryRaw`SELECT 1`;
     res.json({ status: 'ok', database: 'up', timestamp: new Date().toISOString() });
   } catch (error) {
-    console.error('[Health] Database check failed:', error.message);
-    res.status(503).json({ status: 'degraded', database: 'down', timestamp: new Date().toISOString() });
+    const reason = dbFailureReason(error);
+    console.error(`[Health] Database check failed (${reason}):`, error.message);
+    res.status(503).json({ status: 'degraded', database: 'down', reason, timestamp: new Date().toISOString() });
   }
 });
 

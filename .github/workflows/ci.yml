@@ -92,7 +92,9 @@ jobs:
   # ─────────────────────────────────────────
   e2e:
     name: E2E Tests (Playwright)
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to 26.04, which Playwright's Chromium
+    # doesn't support yet ("Playwright does not support chromium on ubuntu26.04").
+    runs-on: ubuntu-24.04
     needs: [backend, frontend]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
 

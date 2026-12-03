@@ -16,6 +16,14 @@ const EMAIL = `e2e_${Date.now()}@campus.test`;
 const PASS  = "TestPass@123";
 const NAME  = "E2E User";
 
+// The app reads the JWT's `exp` claim to drop expired sessions, so mocked
+// tokens must be JWT-shaped. The signature is never checked client-side.
+const fakeJwt = (payload) => {
+  const enc = (obj) => Buffer.from(JSON.stringify(obj)).toString("base64url");
+  const exp = Math.floor(Date.now() / 1000) + 60 * 60;
+  return `${enc({ alg: "HS256", typ: "JWT" })}.${enc({ exp, ...payload })}.e2e-signature`;
+};
+
 const fillInput = async (page, labelRegex, placeholder, value) => {
   const tryFill = async (locator) => {
     if ((await locator.count()) === 0) return false;
@@ -43,6 +51,15 @@ const fillInput = async (page, labelRegex, placeholder, value) => {
 };
 
 const setupMocks = async (page) => {
+  // Keep the store open so tests never depend on the live store status.
+  await page.route('**/api/store/status', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ isOpen: true }),
+    });
+  });
+
   // Mock the menu API so tests don't depend on the backend being reachable.
   await page.route('**/api/menu/items', async (route) => {
     await route.fulfill({
@@ -75,7 +92,7 @@ const setupMocks = async (page) => {
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        token: 'e2e-signup-token',
+        token: fakeJwt({ id: 123, role: 'CUSTOMER' }),
         user: { id: 123, name: body.name, email, role: 'CUSTOMER' },
       }),
     });
@@ -93,7 +110,7 @@ const setupMocks = async (page) => {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          token: 'e2e-login-token',
+          token: fakeJwt({ id: 456, role: 'CUSTOMER' }),
           user: { id: 456, name: 'E2E User', email, role: 'CUSTOMER' },
         }),
       });
@@ -265,10 +282,11 @@ test.describe("🔐 Login Flow", () => {
 // This avoids unstable UI login flows and ensures these tests always run.
 const ensureLoggedIn = async (page) => {
   const fakeUser = { id: 1, name: NAME, email: EMAIL, role: 'CUSTOMER' };
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'e2e-test-token');
+  const token = fakeJwt({ id: fakeUser.id, role: fakeUser.role });
+  await page.addInitScript(({ user, token }) => {
+    localStorage.setItem('token', token);
     localStorage.setItem('user', JSON.stringify(user));
-  }, fakeUser);
+  }, { user: fakeUser, token });
 };
 
 // Mock menu API to return test data so cart tests can run without backend dependency

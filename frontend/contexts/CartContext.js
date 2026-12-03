@@ -90,7 +90,7 @@ export function CartProvider({ children }) {
       const next = [];
       for (const line of prev) {
         const live = byId.get(line.id);
-        if (!live || !live.isAvailable || live.stock <= 0) {
+        if (!live || live.isAvailable === false || live.stock <= 0) {
           notices.push(`${line.name} is no longer available and was removed from your cart.`);
           continue;
         }
