@@ -4,10 +4,11 @@ import { useRouter } from 'next/navigation';
 import { ArrowLeft, CreditCard, Clock, Lock, MapPin } from 'lucide-react';
 import { useCart } from '@/contexts/CartContext';
 import { useAuth } from '@/contexts/AuthContext';
+import { api, describeError } from '@/lib/api';
 
 export default function CheckoutPage() {
   const router = useRouter();
-  const { cart, getCartTotal, clearCart } = useCart();
+  const { cart, getCartTotal, clearCart, syncWithMenu } = useCart();
   const { user, token, loading: authLoading } = useAuth();
   const [paymentMethod] = useState('razorpay');
   const [loading, setLoading] = useState(false);
@@ -48,65 +49,40 @@ export default function CheckoutPage() {
   const total = subtotal + gst;
 
   const handlePlaceOrder = async () => {
+    if (loading) return; // guard against double submission
     try {
       setLoading(true);
       setError('');
-      
-      const API_URL = process.env.NEXT_PUBLIC_API_URL || '/api/backend';
-      
-      const checkoutResponse = await fetch(`${API_URL}/orders/checkout`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          totalAmount: total,
-          items: cart.map(item => ({
-            menuItemId: item.id,
-            quantity: item.quantity,
-            price: item.price
-          }))
-        })
+      const items = cart.map((item) => ({ menuItemId: item.id, quantity: item.quantity }));
+
+      // The server prices the order from the database; we send our total
+      // only so it can tell us if prices changed since the menu loaded.
+      const checkoutData = await api.checkout(items, Math.round(total * 100) / 100);
+
+      // Simulated payment step (no real gateway is connected yet).
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      const paymentId = `pay_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
+
+      const confirmData = await api.confirmOrder({
+        items,
+        totalAmount: checkoutData.quote.total,
+        paymentId,
+        orderId: checkoutData.orderId,
       });
-
-      if (!checkoutResponse.ok) throw new Error('Checkout failed');
-      const checkoutData = await checkoutResponse.json();
-
-      await new Promise(resolve => setTimeout(resolve, 2000));
-
-      const mockPaymentId = `pay_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-      const mockSignature = `sig_${Math.random().toString(36).substr(2, 16)}`;
-
-      const confirmResponse = await fetch(`${API_URL}/orders/confirm`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          totalAmount: total,
-          items: cart.map(item => ({
-            menuItemId: item.id,
-            quantity: item.quantity,
-            price: item.price
-          })),
-          paymentId: mockPaymentId,
-          orderId: checkoutData.orderId,
-          signature: mockSignature
-        })
-      });
-
-      if (!confirmResponse.ok) throw new Error('Failed to confirm order');
-      const confirmData = await confirmResponse.json();
 
       orderPlacedRef.current = true;
       clearCart();
       router.push(`/order-success?orderId=${confirmData.order.id}`);
-      
-    } catch (error) {
-      console.error('Order placement error:', error);
-      setError(error.message || 'Failed to place order. Please try again.');
+    } catch (err) {
+      if (err.details?.code === 'PRICE_CHANGED' || Array.isArray(err.details)) {
+        // Prices or availability changed: refresh the cart from the live menu.
+        try {
+          syncWithMenu(await api.getMenuItems());
+        } catch {
+          /* keep the original error */
+        }
+      }
+      setError(describeError(err, 'Failed to place order. Please try again.'));
       setLoading(false);
     }
   };

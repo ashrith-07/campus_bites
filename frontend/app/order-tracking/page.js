@@ -259,7 +259,7 @@ function OrderTrackingContent() {
                     </div>
                   </div>
                   <p className="font-semibold text-foreground text-sm sm:text-base whitespace-nowrap">
-                    ₹{(parseFloat(item.menuItem.price) * item.quantity).toFixed(2)}
+                    ₹{Number(item.lineTotal ?? item.menuItem.price * item.quantity).toFixed(2)}
                   </p>
                 </div>
               ))}

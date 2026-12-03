@@ -24,7 +24,7 @@ variable "vpc_cidr" {
 
 # Backend secrets - passed via -var flags from GitHub Actions secrets
 variable "database_url" {
-  description = "MySQL connection string for Prisma"
+  description = "PostgreSQL connection string for Prisma"
   type        = string
   sensitive   = true
 }

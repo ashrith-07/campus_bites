@@ -5,8 +5,10 @@
 
 // ── Mock the shared prisma util ────────────────────────────────────────────────
 jest.mock('../../utils/prisma', () => ({
+  orderItem: { count: jest.fn().mockResolvedValue(0) },
   menuItem: {
     findMany: jest.fn(),
+    findFirst: jest.fn().mockResolvedValue(null),
     findUnique: jest.fn(),
     create: jest.fn(),
     update: jest.fn(),
@@ -59,7 +61,7 @@ describe('Menu Controller – getAllMenuItems', () => {
       expect.objectContaining({ where: { isAvailable: true } }),
     );
     expect(res.status).toHaveBeenCalledWith(200);
-    expect(res.json).toHaveBeenCalledWith([SAMPLE_ITEM]);
+    expect(res.json).toHaveBeenCalledWith([{ ...SAMPLE_ITEM, price: 15, soldOut: false }]);
   });
 
   test('returns 500 on DB error', async () => {
@@ -110,7 +112,7 @@ describe('Menu Controller – getMenuItemById', () => {
     await getMenuItemById(req, res);
 
     expect(res.status).toHaveBeenCalledWith(200);
-    expect(res.json).toHaveBeenCalledWith(SAMPLE_ITEM);
+    expect(res.json).toHaveBeenCalledWith({ ...SAMPLE_ITEM, price: 15, soldOut: false });
   });
 });
 
@@ -142,7 +144,7 @@ describe('Menu Controller – createMenuItem', () => {
     );
   });
 
-  test('returns 400 on duplicate name (P2002)', async () => {
+  test('returns 409 on duplicate name (P2002)', async () => {
     const err = new Error('Unique constraint failed');
     err.code = 'P2002';
     prisma.menuItem.create.mockRejectedValueOnce(err);
@@ -152,7 +154,24 @@ describe('Menu Controller – createMenuItem', () => {
 
     await createMenuItem(req, res);
 
-    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.status).toHaveBeenCalledWith(409);
+  });
+
+  test('returns 409 when the name matches another item case-insensitively', async () => {
+    prisma.menuItem.findFirst.mockResolvedValueOnce({ id: 7 });
+
+    const req = { body: { name: 'SAMOSA', price: 15 } };
+    const res = mockRes();
+
+    await createMenuItem(req, res);
+
+    expect(prisma.menuItem.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ name: { equals: 'SAMOSA', mode: 'insensitive' } }),
+      }),
+    );
+    expect(prisma.menuItem.create).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(409);
   });
 });
 
@@ -188,6 +207,16 @@ describe('Menu Controller – updateMenuItem', () => {
 // ══════════════════════════════════════════════════════════════════════════════
 describe('Menu Controller – deleteMenuItem', () => {
   beforeEach(() => jest.clearAllMocks());
+
+  test('archives instead of deleting when the item is in past orders', async () => {
+    prisma.orderItem.count.mockResolvedValueOnce(3);
+    prisma.menuItem.update.mockResolvedValueOnce({ ...SAMPLE_ITEM, isAvailable: false });
+    const req = { params: { id: '1' } };
+    const res = mockRes();
+    await deleteMenuItem(req, res);
+    expect(prisma.menuItem.delete).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ archived: true }));
+  });
 
   test('deletes and returns 200', async () => {
     prisma.menuItem.delete.mockResolvedValueOnce(SAMPLE_ITEM);

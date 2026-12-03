@@ -1,18 +1,30 @@
+// Seeds the menu (and optionally a vendor account).
+//
+//   node prisma/seed.js            -> adds missing menu items, never deletes data
+//   node prisma/seed.js --reset    -> WIPES orders + menu first (local dev only)
+//
+// Vendor account: set SEED_VENDOR_EMAIL and SEED_VENDOR_PASSWORD (and
+// optionally SEED_VENDOR_NAME). Signup always creates customers, so this is
+// how the first vendor gets created.
+require('dotenv').config();
+const bcrypt = require('bcryptjs');
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
+const RESET = process.argv.includes('--reset');
 
 async function main() {
   console.log('🌱 Starting seed...');
 
   try {
-    console.log('Deleting existing order items...');
-    await prisma.orderItem.deleteMany();
-    
-    console.log('Deleting existing orders...');
-    await prisma.order.deleteMany();
-    
-    console.log('Deleting existing menu items...');
-    await prisma.menuItem.deleteMany();
+    if (RESET) {
+      if (process.env.NODE_ENV === 'production') {
+        throw new Error('Refusing to run --reset with NODE_ENV=production');
+      }
+      console.log('--reset: deleting existing orders and menu items...');
+      await prisma.orderItem.deleteMany();
+      await prisma.order.deleteMany();
+      await prisma.menuItem.deleteMany();
+    }
     
 
     console.log('Creating menu items with professional images...');
@@ -104,7 +116,7 @@ async function main() {
         description: 'Iced coffee with vanilla ice cream, chocolate drizzle, and whipped cream',
         price: 120.00,
         category: 'Beverages',
-        imageUrl: 'https://images.unsplash.com/photo-1517487881594-2787fef5ebf7?w=800&q=80',
+        imageUrl: 'https://images.unsplash.com/photo-1461023058943-07fcbe16d735?w=800&q=80',
         stock: 20,
         isAvailable: true,
         popular: true
@@ -124,7 +136,7 @@ async function main() {
         description: 'Fresh squeezed lemons with mint and perfect sweetness',
         price: 80.00,
         category: 'Beverages',
-        imageUrl: 'https://images.unsplash.com/photo-1523677011781-c91d1bbe2f0d?w=800&q=80',
+        imageUrl: 'https://images.unsplash.com/photo-1621263764928-df1444c5e859?w=800&q=80',
         stock: 25,
         isAvailable: true,
         popular: false
@@ -227,7 +239,7 @@ async function main() {
         description: 'Crispy fries topped with melted cheese, bacon bits, and jalapeños',
         price: 140.00,
         category: 'Snacks',
-        imageUrl: 'https://images.unsplash.com/photo-1630431341973-02e1b1ea2efd?w=800&q=80',
+        imageUrl: 'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?w=800&q=80',
         stock: 30,
         isAvailable: true,
         popular: true
@@ -285,9 +297,29 @@ async function main() {
       },
     ];
 
+    // skipDuplicates: items that already exist (same unique name) are left
+    // untouched, so re-running the seed is safe.
     const result = await prisma.menuItem.createMany({
-      data: menuItems
+      data: menuItems,
+      skipDuplicates: true,
     });
+    console.log(`Inserted ${result.count} new menu item(s).`);
+
+    const { SEED_VENDOR_EMAIL, SEED_VENDOR_PASSWORD, SEED_VENDOR_NAME } = process.env;
+    if (SEED_VENDOR_EMAIL && SEED_VENDOR_PASSWORD) {
+      const email = SEED_VENDOR_EMAIL.trim().toLowerCase();
+      await prisma.user.upsert({
+        where: { email },
+        update: { role: 'VENDOR' },
+        create: {
+          email,
+          name: SEED_VENDOR_NAME || 'Campus Bites Kitchen',
+          passwordHash: await bcrypt.hash(SEED_VENDOR_PASSWORD, 10),
+          role: 'VENDOR',
+        },
+      });
+      console.log(`Vendor account ready: ${email}`);
+    }
     
     const allItems = await prisma.menuItem.findMany({
       orderBy: { category: 'asc' }
@@ -307,8 +339,7 @@ async function main() {
     });
     
     console.log('\n🎉 Seed completed successfully!');
-    console.log('📸 All items now have professional food photography from Unsplash');
-  } catch (error) {
+      } catch (error) {
     console.error('\n❌ Error during seed:');
     console.error('Error name:', error.name);
     console.error('Error message:', error.message);

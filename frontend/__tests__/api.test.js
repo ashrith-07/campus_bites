@@ -87,8 +87,41 @@ describe("api.getMenuItems", () => {
 
     const [url, opts] = fetch.mock.calls[0];
     expect(url).toMatch(/\/menu\/items$/);
-    expect(opts.method).toBeUndefined(); // default GET
+    expect(opts.method).toBe("GET");
     expect(result).toEqual([{ id: 1, name: "Samosa" }]);
+  });
+
+  test("vendor view asks for hidden items too", async () => {
+    mockFetchOk([]);
+    await api.getMenuItems({ all: true });
+    expect(fetch.mock.calls[0][0]).toMatch(/\/menu\/items\?all=true$/);
+  });
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+describe("api – errors", () => {
+  test("surfaces the server message and fires auth:expired on 401", async () => {
+    localStorage.setItem("token", "expired-token");
+    const listener = jest.fn();
+    window.addEventListener("auth:expired", listener);
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      json: () => Promise.resolve({ error: "Session expired. Please log in again." }),
+    });
+
+    await expect(api.getOrders()).rejects.toMatchObject({
+      message: "Session expired. Please log in again.",
+      status: 401,
+    });
+    expect(listener).toHaveBeenCalled();
+    window.removeEventListener("auth:expired", listener);
+    localStorage.removeItem("token");
+  });
+
+  test("reports a friendly message when the network is down", async () => {
+    global.fetch = jest.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    await expect(api.getMenuItems()).rejects.toMatchObject({ status: 0 });
   });
 });
 

@@ -1,53 +1,61 @@
 const jwt = require('jsonwebtoken');
 
+const readToken = (req) => {
+  const header = req.headers.authorization || '';
+  const [scheme, token] = header.split(' ');
+  return scheme === 'Bearer' && token ? token : null;
+};
+
+const decode = (token) => {
+  const decoded = jwt.verify(token, process.env.JWT_SECRET);
+  return {
+    id: Number(decoded.id ?? decoded.userId),
+    email: decoded.email,
+    role: decoded.role,
+    name: decoded.name,
+  };
+};
+
 const authenticateToken = (req, res, next) => {
-  const authHeader = req.headers.authorization;
-  const token = authHeader?.split(' ')[1];
-
+  const token = readToken(req);
   if (!token) {
-    console.log('[Auth Middleware] ❌ No token provided');
-    return res.status(401).json({ error: 'No token provided' });
+    return res.status(401).json({ error: 'Authentication required' });
   }
-
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-
-    req.user = {
-      id: decoded.id || decoded.userId,
-      email: decoded.email,
-      role: decoded.role,
-      name: decoded.name,
-    };
-
-    console.log('[Auth Middleware] ✅ User authenticated:', {
-      id: req.user.id,
-      email: req.user.email,
-      role: req.user.role,
-    });
-
+    req.user = decode(token);
+    if (!req.user.id) throw new Error('Token has no user id');
     next();
   } catch (error) {
-    console.error('[Auth Middleware] ❌ Token verification failed:', error.message);
-    return res.status(401).json({ error: 'Invalid token' });
+    const expired = error.name === 'TokenExpiredError';
+    return res.status(401).json({ error: expired ? 'Session expired. Please log in again.' : 'Invalid token' });
   }
+};
+
+// Attaches req.user when a valid token is present, but never rejects.
+const optionalAuth = (req, res, next) => {
+  const token = readToken(req);
+  if (token) {
+    try {
+      req.user = decode(token);
+    } catch {
+      req.user = undefined;
+    }
+  }
+  next();
 };
 
 const checkVendorRole = (req, res, next) => {
   if (!req.user) {
-    console.error('[Vendor Check] ❌ Authentication data missing');
-    return res.status(500).json({ error: 'Authentication data missing' });
+    return res.status(401).json({ error: 'Authentication required' });
   }
-
   if (req.user.role !== 'VENDOR') {
-    console.log(`[Vendor Check] ❌ User ${req.user.id} (${req.user.role}) attempted vendor access`);
     return res.status(403).json({ error: 'Forbidden. Access requires Vendor role' });
   }
-
-  console.log(`[Vendor Check] ✅ Vendor ${req.user.id} authorized`);
   next();
 };
 
 module.exports = {
   authenticateToken,
+  optionalAuth,
   checkVendorRole,
 };

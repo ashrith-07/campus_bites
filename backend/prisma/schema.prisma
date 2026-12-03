@@ -3,7 +3,7 @@ generator client {
 }
 
 datasource db {
-  provider = "mysql"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -60,12 +60,17 @@ model OrderItem {
   orderId    Int      @map("order_id")
   menuItemId Int      @map("menu_item_id")
   quantity   Int
-  menuItem   MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  // Price at the time of purchase, so editing the menu never rewrites
+  // historical orders. Null for orders placed before this column existed.
+  unitPrice  Decimal? @map("unit_price") @db.Decimal(6, 2)
+  // Restrict: a menu item that appears in orders can't be hard-deleted
+  // (the API archives it instead), so order history is never wiped.
+  menuItem   MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
   order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@unique([orderId, menuItemId])
   @@index([orderId])
-  @@index([menuItemId], map: "order_items_menu_item_id_fkey")
+  @@index([menuItemId])
   @@map("order_items")
 }
 

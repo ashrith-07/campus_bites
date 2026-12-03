@@ -1,73 +1,34 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../utils/prisma');
+const { broadcastStoreStatus } = require('../utils/pusher');
 
 const getStoreStatus = async (req, res) => {
   try {
-    console.log('[Store] 📖 Fetching store status...');
-
-    const storeSetting = await prisma.storeSetting.findUnique({
-      where: { key: 'isOpen' },
-    });
-
-    if (storeSetting) {
-      const isOpen = storeSetting.value === 'true';
-      console.log('[Store] ✅ Status from DB:', isOpen);
-      return res.json({ isOpen });
-    }
-
-    console.log('[Store] ℹ️ No status found, creating default (open)');
-    await prisma.storeSetting.create({
-      data: {
-        key: 'isOpen',
-        value: 'true',
-      },
-    });
-
-    res.json({ isOpen: true });
+    const setting = await prisma.storeSetting.findUnique({ where: { key: 'isOpen' } });
+    // No row yet means the store has never been closed: treat it as open.
+    res.json({ isOpen: setting ? setting.value === 'true' : true });
   } catch (error) {
-    console.error('[Store] ❌ Error getting status:', error);
-    res.json({ isOpen: true });
+    // Previously this answered 200 { isOpen: true } even when the database
+    // was down, which hid outages. Report the failure honestly.
+    console.error('[Store] Error getting status:', error.message);
+    res.status(503).json({ error: 'Store status is temporarily unavailable' });
   }
 };
 
 const updateStoreStatus = async (req, res) => {
   try {
-    if (!req.user || req.user.role !== 'VENDOR') {
-      return res.status(403).json({ error: 'Only vendors can update store status' });
-    }
-
     const { isOpen } = req.body;
 
-    if (typeof isOpen !== 'boolean') {
-      return res.status(400).json({ error: 'isOpen must be a boolean' });
-    }
-
-    console.log(`[Store] 🔄 Updating status to: ${isOpen ? 'OPEN' : 'CLOSED'}`);
-
-    // upsert result intentionally not stored — we only need side effects
     await prisma.storeSetting.upsert({
       where: { key: 'isOpen' },
-      update: { value: isOpen.toString() },
-      create: {
-        key: 'isOpen',
-        value: isOpen.toString(),
-      },
+      update: { value: String(isOpen) },
+      create: { key: 'isOpen', value: String(isOpen) },
     });
 
-    console.log('[Store] ✅ Status updated successfully');
+    await broadcastStoreStatus(isOpen);
 
-    if (global.broadcastStoreStatus) {
-      await global.broadcastStoreStatus(isOpen);
-      console.log('[Store] 📡 Broadcasted status change to all users');
-    }
-
-    res.json({
-      success: true,
-      isOpen,
-      message: `Store is now ${isOpen ? 'OPEN' : 'CLOSED'}`,
-    });
+    res.json({ success: true, isOpen, message: `Store is now ${isOpen ? 'OPEN' : 'CLOSED'}` });
   } catch (error) {
-    console.error('[Store] ❌ Error updating status:', error);
+    console.error('[Store] Error updating status:', error);
     res.status(500).json({ error: 'Failed to update store status' });
   }
 };

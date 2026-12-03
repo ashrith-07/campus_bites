@@ -71,14 +71,14 @@ describe('POST /api/auth/signup', () => {
     expect(res.body).toHaveProperty('error');
   });
 
-  test('400 – rejects duplicate email', async () => {
+  test('409 – rejects duplicate email', async () => {
     prisma.user.findUnique.mockResolvedValueOnce({ id: 1, email: 'dup@uni.edu' });
 
     const res = await request(app)
       .post('/api/auth/signup')
       .send({ name: 'Dup', email: 'dup@uni.edu', password: 'Pass1234' });
 
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(409);
     expect(res.body.error).toMatch(/already exists/i);
   });
 });

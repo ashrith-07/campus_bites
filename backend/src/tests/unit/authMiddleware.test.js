@@ -88,13 +88,13 @@ describe('checkVendorRole middleware', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
-  test('returns 500 when req.user is missing', () => {
+  test('returns 401 when req.user is missing', () => {
     const req = {};
     const res = mockRes();
     const next = jest.fn();
 
     checkVendorRole(req, res, next);
 
-    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.status).toHaveBeenCalledWith(401);
   });
 });

@@ -109,7 +109,7 @@ if [ ! -f "$ENV_FILE" ]; then
   mkdir -p "$(dirname "$ENV_FILE")"
   cat > "$ENV_FILE" << 'ENV_EOF'
 # ── Fill in these values on the server ──
-DATABASE_URL=mysql://USER:PASSWORD@HOST:3306/campus_bites
+DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/campus_bites?sslmode=require
 JWT_SECRET=CHANGE_ME_TO_A_LONG_RANDOM_STRING
 PORT=3001
 NODE_ENV=production

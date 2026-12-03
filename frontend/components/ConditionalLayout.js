@@ -29,7 +29,7 @@ export default function ConditionalLayout({ children }) {
  
   
   const showNavbar = !shouldHideNavbar && !(
-    !storeStatus && 
+    storeStatus === false && 
     user?.role !== 'VENDOR' && 
     pathname === '/'
   );

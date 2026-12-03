@@ -6,6 +6,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { usePusher as useSocket } from '@/contexts/PusherContext';
 import { Package, ChefHat, BarChart3, LogOut, ArrowLeft, Menu, X } from 'lucide-react';
 import Link from 'next/link';
+import { api, describeError, ORDER_TRANSITIONS } from '@/lib/api';
 
 export default function VendorDashboard() {
   const router = useRouter();
@@ -261,11 +262,7 @@ function OrdersManagement({ token }) {
   const fetchOrders = async () => {
     try {
       console.log('[OrdersManagement] 🔄 Fetching orders...');
-      const BASE = process.env.NEXT_PUBLIC_API_URL || '/api/backend';
-      const response = await fetch(`${BASE}/orders`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      const data = await response.json();
+      const data = await api.getOrders();
       setOrders(data.orders || []);
     } catch (error) {
       console.error('[OrdersManagement] ❌ Error fetching orders:', error);
@@ -276,23 +273,11 @@ function OrdersManagement({ token }) {
 
   const updateOrderStatus = async (orderId, newStatus) => {
     try {
-      const BASE2 = process.env.NEXT_PUBLIC_API_URL || '/api/backend';
-      const response = await fetch(`${BASE2}/orders/${orderId}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({ status: newStatus })
-      });
-
-      if (response.ok) {
-        fetchOrders();
-        alert(`Order #${orderId} updated to ${newStatus}`);
-      }
+      await api.updateOrderStatus(orderId, newStatus);
+      fetchOrders();
     } catch (error) {
-      console.error('Error updating order:', error);
-      alert('Failed to update order');
+      alert(`Could not update order #${orderId}: ${describeError(error)}`);
+      fetchOrders();
     }
   };
 
@@ -410,11 +395,10 @@ function OrdersManagement({ token }) {
                       onChange={(e) => updateOrderStatus(order.id, e.target.value)}
                       className="w-full px-3 py-2 border border-border rounded-lg bg-card text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-secondary"
                     >
-                      <option value="PENDING">Pending</option>
-                      <option value="PROCESSING">Processing</option>
-                      <option value="READY">Ready</option>
-                      <option value="COMPLETED">Completed</option>
-                      <option value="CANCELLED">Cancelled</option>
+                      {/* Only the current status and valid next steps */}
+                      {[order.status, ...(ORDER_TRANSITIONS[order.status] || [])].map((s) => (
+                        <option key={s} value={s}>{s.charAt(0) + s.slice(1).toLowerCase()}</option>
+                      ))}
                     </select>
                   </div>
                 </div>
@@ -454,12 +438,12 @@ function OrdersManagement({ token }) {
                                   <div>
                                     <span className="text-muted-foreground">Price: </span>
                                     <span className="font-semibold text-foreground">
-                                      ₹{parseFloat(item.price || item.menuItem?.price || 0).toFixed(2)}
+                                      ₹{Number(item.unitPrice ?? item.menuItem?.price ?? 0).toFixed(2)}
                                     </span>
                                   </div>
                                 </div>
                                 <div className="font-bold text-foreground">
-                                  ₹{(parseFloat(item.price || item.menuItem?.price || 0) * item.quantity).toFixed(2)}
+                                  ₹{(Number(item.unitPrice ?? item.menuItem?.price ?? 0) * item.quantity).toFixed(2)}
                                 </div>
                               </div>
                             </div>
@@ -502,7 +486,8 @@ function MenuManagement({ token }) {
     category: 'Pizza',
     imageUrl: '',
     isAvailable: true,
-    popular: false
+    popular: false,
+    stock: ''
   });
 
   const API_URL = process.env.NEXT_PUBLIC_API_URL || '/api/backend';
@@ -513,9 +498,9 @@ function MenuManagement({ token }) {
 
   const fetchMenuItems = async () => {
     try {
-      const response = await fetch(`${API_URL}/menu/items`);
-      const data = await response.json();
-      setMenuItems(data);
+      // all=true: vendors also see items they've switched off, so they can
+      // turn them back on (the public list hides them).
+      setMenuItems(await api.getMenuItems({ all: true }));
     } catch (error) {
       console.error('Error fetching menu items:', error);
     } finally {
@@ -601,12 +586,6 @@ function MenuManagement({ token }) {
         }
       }
 
-      const url = editingItem 
-        ? `${API_URL}/menu/items/${editingItem.id}`
-        : `${API_URL}/menu/items`;
-      
-      const method = editingItem ? 'PUT' : 'POST';
-
       const payload = {
         name: formData.name,
         description: formData.description,
@@ -614,36 +593,30 @@ function MenuManagement({ token }) {
         category: formData.category,
         isAvailable: formData.isAvailable,
         popular: formData.popular,
-        stock: 100
       };
+      // Stock used to be reset to 100 on every save. Only send it when the
+      // vendor actually entered a value.
+      if (formData.stock !== '' && formData.stock !== undefined) {
+        payload.stock = parseInt(formData.stock, 10);
+      }
 
    
       if (imageUrl) {
         payload.imageUrl = imageUrl;
       }
 
-      const response = await fetch(url, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify(payload)
-      });
-
-      if (response.ok) {
-        alert(editingItem ? 'Item updated successfully!' : 'Item created successfully!');
-        setShowModal(false);
-        setEditingItem(null);
-        resetForm();
-        fetchMenuItems();
+      if (editingItem) {
+        await api.updateMenuItem(editingItem.id, payload);
       } else {
-        const errorData = await response.json();
-        alert(`Failed to save item: ${errorData.error || 'Unknown error'}`);
+        await api.createMenuItem(payload);
       }
+      alert(editingItem ? 'Item updated successfully!' : 'Item created successfully!');
+      setShowModal(false);
+      setEditingItem(null);
+      resetForm();
+      fetchMenuItems();
     } catch (error) {
-      console.error('Error saving menu item:', error);
-      alert(`Failed to save item: ${error.message}`);
+      alert(`Failed to save item: ${describeError(error)}`);
     } finally {
       setUploading(false);
     }
@@ -655,6 +628,7 @@ function MenuManagement({ token }) {
       name: item.name,
       description: item.description || '',
       price: item.price.toString(),
+      stock: String(item.stock ?? ''),
       category: item.category,
       imageUrl: item.imageUrl || '',
       isAvailable: item.isAvailable,
@@ -673,23 +647,11 @@ function MenuManagement({ token }) {
     if (!confirm('Are you sure you want to delete this item?')) return;
 
     try {
-      const response = await fetch(`${API_URL}/menu/items/${id}`, {
-        method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-
-      if (response.ok) {
-        alert('Item deleted successfully!');
-        fetchMenuItems();
-      } else {
-        const errorData = await response.json();
-        alert(`Failed to delete item: ${errorData.error || 'Unknown error'}`);
-      }
+      const result = await api.deleteMenuItem(id);
+      alert(result.archived ? result.message : 'Item deleted successfully!');
+      fetchMenuItems();
     } catch (error) {
-      console.error('Error deleting menu item:', error);
-      alert(`Failed to delete item: ${error.message}`);
+      alert(`Failed to delete item: ${describeError(error)}`);
     }
   };
 
@@ -701,7 +663,8 @@ function MenuManagement({ token }) {
       category: 'Pizza',
       imageUrl: '',
       isAvailable: true,
-      popular: false
+      popular: false,
+      stock: ''
     });
     setImageFile(null);
     setImagePreview(null);
@@ -817,6 +780,19 @@ function MenuManagement({ token }) {
                   onChange={(e) => setFormData({...formData, price: e.target.value})}
                   className="w-full px-4 py-2 border border-border rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-secondary"
                   required
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold mb-1">Stock (units)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  placeholder="50"
+                  value={formData.stock}
+                  onChange={(e) => setFormData({...formData, stock: e.target.value})}
+                  className="w-full px-4 py-2 border border-border rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-secondary"
                 />
               </div>
 

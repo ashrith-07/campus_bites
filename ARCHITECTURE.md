@@ -22,7 +22,7 @@ Campus Bites is a full-stack food ordering platform for college campuses.
 | Layer    | Technology                                      |
 |----------|-------------------------------------------------|
 | Frontend | Next.js 16, React 19, Tailwind CSS              |
-| Backend  | Express 5, Prisma ORM, MySQL                    |
+| Backend  | Express 5, Prisma ORM, PostgreSQL               |
 | Realtime | Pusher (order status push notifications)        |
 | Auth     | JWT (jsonwebtoken + bcryptjs)                   |
 | Storage  | Cloudinary (image uploads)                      |
@@ -55,9 +55,9 @@ Campus Bites is a full-stack food ordering platform for college campuses.
 └──────────┬──────────────────────────┬────────────────────────┘
            │ Prisma ORM               │ Pusher SDK
 ┌──────────▼──────────┐    ┌──────────▼──────────┐
-│   MySQL Database    │    │   Pusher Channels    │
-│   (PlanetScale /    │    │   (order updates,    │
-│    AWS RDS)         │    │    vendor alerts)    │
+│ PostgreSQL Database │    │   Pusher Channels    │
+│   (Neon /           │    │   (order updates,    │
+│    Supabase)        │    │    vendor alerts)    │
 └─────────────────────┘    └─────────────────────┘
            │
   Cloudinary (image storage)
@@ -165,7 +165,7 @@ push / pull_request
 | `EC2_USER`    | SSH username (e.g. `ubuntu`)        |
 | `EC2_SSH_KEY` | Private key (PEM) for SSH access    |
 | `EC2_PORT`    | SSH port (default 22)               |
-| `DATABASE_URL`| MySQL connection string             |
+| `DATABASE_URL`| PostgreSQL connection string        |
 
 ---
 
@@ -368,7 +368,7 @@ if [ -d ".git" ]; then git pull; else git clone https://repo.git .; fi
 - 7-day expiry balances security and UX
 
 ### Why Mock Prisma in Tests (not use a test DB)?
-- Tests run in CI without a real MySQL instance
+- Tests run in CI without a real database
 - Faster test execution (no network I/O)
 - Unit tests should test logic, not the DB driver
 - Integration tests use Supertest + mocked Prisma to validate the HTTP + middleware stack

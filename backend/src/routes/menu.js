@@ -6,17 +6,18 @@ const {
   updateMenuItem,
   deleteMenuItem,
 } = require('../controllers/menuController');
-const { authenticateToken, checkVendorRole } = require('../middleware/auth');
+const { authenticateToken, optionalAuth, checkVendorRole } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
-const { menuItemSchema } = require('../validations/schemas');
+const { menuItemCreateSchema, menuItemUpdateSchema } = require('../validations/schemas');
 
 const router = express.Router();
 
-router.get('/items', getAllMenuItems);
-router.get('/items/:id', getMenuItemById);
+router.get('/items', optionalAuth, getAllMenuItems);
+router.get('/items/:id', optionalAuth, getMenuItemById);
 
-router.post('/items', authenticateToken, checkVendorRole, validate(menuItemSchema), createMenuItem);
-router.put('/items/:id', authenticateToken, checkVendorRole, validate(menuItemSchema), updateMenuItem);
+router.post('/items', authenticateToken, checkVendorRole, validate(menuItemCreateSchema), createMenuItem);
+router.put('/items/:id', authenticateToken, checkVendorRole, validate(menuItemUpdateSchema), updateMenuItem);
+router.patch('/items/:id', authenticateToken, checkVendorRole, validate(menuItemUpdateSchema), updateMenuItem);
 router.delete('/items/:id', authenticateToken, checkVendorRole, deleteMenuItem);
 
 module.exports = router;

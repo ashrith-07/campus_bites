@@ -131,7 +131,7 @@ function OrderSuccessContent() {
                     </div>
                   </div>
                   <p className="font-medium text-foreground text-xs sm:text-sm whitespace-nowrap">
-                    ₹{(parseFloat(item.menuItem.price) * item.quantity).toFixed(2)}
+                    ₹{Number(item.lineTotal ?? item.menuItem.price * item.quantity).toFixed(2)}
                   </p>
                 </div>
               ))}

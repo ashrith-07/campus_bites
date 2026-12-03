@@ -1,21 +1,34 @@
 const express = require('express');
-const router = express.Router();
 const { authenticateToken, checkVendorRole } = require('../middleware/auth');
+const { validate } = require('../middleware/validate');
+const {
+  checkoutSchema,
+  confirmOrderSchema,
+  updateOrderStatusSchema,
+  idParamSchema,
+} = require('../validations/schemas');
 const {
   createCheckout,
   confirmOrder,
   getAllOrders,
   getOrderById,
   updateOrderStatus,
-  deleteOrder,
+  cancelOrder,
 } = require('../controllers/orderController');
 
-router.post('/checkout', authenticateToken, createCheckout);
-router.post('/confirm', authenticateToken, confirmOrder);
+const router = express.Router();
+const validId = validate(idParamSchema, 'params');
 
-router.get('/', authenticateToken, getAllOrders);
-router.get('/:id', authenticateToken, getOrderById);
-router.put('/:id', authenticateToken, checkVendorRole, updateOrderStatus);
-router.delete('/:id', authenticateToken, deleteOrder);
+router.use(authenticateToken);
+
+router.post('/checkout', validate(checkoutSchema), createCheckout);
+router.post('/confirm', validate(confirmOrderSchema), confirmOrder);
+
+router.get('/', getAllOrders);
+router.get('/:id', validId, getOrderById);
+router.put('/:id', validId, checkVendorRole, validate(updateOrderStatusSchema), updateOrderStatus);
+router.post('/:id/cancel', validId, cancelOrder);
+// Kept for older clients: DELETE now cancels instead of destroying history.
+router.delete('/:id', validId, cancelOrder);
 
 module.exports = router;

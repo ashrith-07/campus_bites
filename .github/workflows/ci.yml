@@ -40,14 +40,14 @@ jobs:
         env:
           NODE_ENV: test
           JWT_SECRET: test-jwt-secret-for-ci
-          DATABASE_URL: ${{ secrets.DATABASE_URL || 'mysql://test:test@localhost:3306/test' }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL || 'postgresql://test:test@localhost:5432/test' }}
 
       - name: Run integration tests
         run: npm test -- --testPathPattern="integration" --forceExit --detectOpenHandles
         env:
           NODE_ENV: test
           JWT_SECRET: test-jwt-secret-for-ci
-          DATABASE_URL: ${{ secrets.DATABASE_URL || 'mysql://test:test@localhost:3306/test' }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL || 'postgresql://test:test@localhost:5432/test' }}
 
   # ─────────────────────────────────────────
   # FRONTEND – lint · unit tests · build

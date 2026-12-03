@@ -1,270 +1,228 @@
 'use client';
-import { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import { useAuth } from '@/contexts/AuthContext';
+import { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import Pusher from 'pusher-js';
+import { useAuth } from '@/contexts/AuthContext';
+import { api, API_URL, getToken } from '@/lib/api';
 
 const PusherContext = createContext();
 
+const PUSHER_KEY = process.env.NEXT_PUBLIC_PUSHER_KEY;
+const PUSHER_CLUSTER = process.env.NEXT_PUBLIC_PUSHER_CLUSTER;
+
+// Short two-tone chime generated in the browser (no audio file needed).
+const playChime = () => {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    [880, 1320].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = freq;
+      osc.type = 'sine';
+      const start = ctx.currentTime + i * 0.15;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.25, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.3);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.32);
+    });
+    setTimeout(() => ctx.close(), 1000);
+  } catch {
+    /* autoplay blocked or unsupported */
+  }
+};
+
+let notificationSeq = 0;
+const makeNotification = (fields) => ({
+  id: `${Date.now()}-${++notificationSeq}`,
+  timestamp: new Date().toISOString(),
+  read: false,
+  ...fields,
+});
+
 export function PusherProvider({ children }) {
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const [pusher, setPusher] = useState(null);
   const [isConnected, setIsConnected] = useState(false);
   const [notifications, setNotifications] = useState([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [storeStatus, setStoreStatus] = useState(null); 
-  const [storeStatusLoading, setStoreStatusLoading] = useState(true); 
+  const [storeStatus, setStoreStatus] = useState(null);
+  const [storeStatusLoading, setStoreStatusLoading] = useState(true);
   const [orderUpdates, setOrderUpdates] = useState({});
   const [newVendorOrders, setNewVendorOrders] = useState([]);
   const [vendorOrdersRefreshTrigger, setVendorOrdersRefreshTrigger] = useState(0);
+  const userRef = useRef(user);
+  userRef.current = user;
 
-  useEffect(() => {
-    const fetchStoreStatus = async () => {
-      try {
-        const API_URL = process.env.NEXT_PUBLIC_API_URL || '/api/backend';
-        
-        
-        const response = await fetch(`${API_URL}/store/status`);
-        
-        if (response.ok) {
-          const data = await response.json();
-         
-          setStoreStatus(data.isOpen);
-        } else {
-         
-          setStoreStatus(true);
-        }
-      } catch (error) {
-        console.error('[Store] ❌ Error fetching status:', error);
-        setStoreStatus(true); 
-      } finally {
-        setStoreStatusLoading(false);
-      }
-    };
+  const pushNotification = useCallback((notification) => {
+    setNotifications((prev) => [notification, ...prev].slice(0, 50));
+    window.dispatchEvent(new CustomEvent('show-notification', { detail: notification }));
+  }, []);
 
-    fetchStoreStatus();
+  const refreshStoreStatus = useCallback(async () => {
+    try {
+      const data = await api.getStoreStatus();
+      setStoreStatus(data.isOpen);
+    } catch {
+      // Unknown status: don't block ordering on the client; the server still
+      // refuses orders while the store is closed.
+      setStoreStatus((prev) => (prev === null ? true : prev));
+    } finally {
+      setStoreStatusLoading(false);
+    }
   }, []);
 
   useEffect(() => {
-    console.log('[Pusher] 🚀 Initializing Pusher client...');
-    
-    const pusherClient = new Pusher(process.env.NEXT_PUBLIC_PUSHER_KEY, {
-      cluster: process.env.NEXT_PUBLIC_PUSHER_CLUSTER,
-      forceTLS: true
+    refreshStoreStatus();
+  }, [refreshStoreStatus]);
+
+  // One connection per signed-in identity. Private channels are authorised
+  // by our backend (/pusher/auth) using the current JWT.
+  useEffect(() => {
+    if (!PUSHER_KEY || !PUSHER_CLUSTER) return undefined;
+
+    const client = new Pusher(PUSHER_KEY, {
+      cluster: PUSHER_CLUSTER,
+      forceTLS: true,
+      channelAuthorization: {
+        customHandler: async ({ socketId, channelName }, callback) => {
+          try {
+            const res = await fetch(`${API_URL}/pusher/auth`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
+              body: JSON.stringify({ socket_id: socketId, channel_name: channelName }),
+            });
+            if (!res.ok) throw new Error(`Channel authorization failed (${res.status})`);
+            callback(null, await res.json());
+          } catch (error) {
+            callback(error, null);
+          }
+        },
+      },
     });
 
-    pusherClient.connection.bind('connected', () => {
-      console.log('[Pusher] ✅ Connected to Pusher');
-      setIsConnected(true);
+    client.connection.bind('state_change', ({ current }) => setIsConnected(current === 'connected'));
+    // When the connection comes back, re-sync anything we may have missed.
+    client.connection.bind('connected', () => {
+      refreshStoreStatus();
+      setVendorOrdersRefreshTrigger(Date.now());
     });
-
-    pusherClient.connection.bind('disconnected', () => {
-      console.log('[Pusher] ❌ Disconnected from Pusher');
-      setIsConnected(false);
-    });
-
-    pusherClient.connection.bind('error', (err) => {
-      console.error('[Pusher] ⚠️ Connection error:', err);
-    });
-
-    setPusher(pusherClient);
+    setPusher(client);
 
     return () => {
-      console.log('[Pusher] 🔌 Cleaning up Pusher connection');
-      pusherClient.disconnect();
+      client.disconnect();
+      setPusher(null);
+      setIsConnected(false);
     };
-  }, []);
+  }, [token, refreshStoreStatus]);
 
+  // Customer order updates
   useEffect(() => {
-    if (!pusher || !user) return;
-
-    const channelName = `user-${user.id}`;
-    
+    if (!pusher || !user) return undefined;
+    const channelName = `private-user-${user.id}`;
     const channel = pusher.subscribe(channelName);
 
-    channel.bind('pusher:subscription_succeeded', () => {
-      console.log('[Pusher] ✅ Successfully subscribed to', channelName);
-    });
-
     channel.bind('order-update', (data) => {
-      console.log('[Pusher] 📨 Order update received:', data);
-      
-      const notification = {
-        id: Date.now(),
-        orderId: data.orderId,
-        status: data.status,
-        message: data.message,
-        timestamp: data.timestamp || new Date().toISOString(),
-        read: false
-      };
-
-      setNotifications(prev => [notification, ...prev]);
-      setUnreadCount(prev => prev + 1);
-      setOrderUpdates(prev => ({
-        ...prev,
-        [data.orderId]: data
-      }));
-
-      window.dispatchEvent(new CustomEvent('show-notification', {
-        detail: notification
-      }));
+      setOrderUpdates((prev) => ({ ...prev, [data.orderId]: data }));
+      pushNotification(
+        makeNotification({
+          orderId: data.orderId,
+          status: data.status,
+          message: data.message,
+          timestamp: data.timestamp || new Date().toISOString(),
+          type: 'order-update',
+        }),
+      );
     });
 
-    return () => {
-      console.log('[Pusher] 🔇 Unsubscribing from', channelName);
-      pusher.unsubscribe(channelName);
-    };
-  }, [pusher, user]);
+    return () => pusher.unsubscribe(channelName);
+  }, [pusher, user, pushNotification]);
 
+  // Vendor: new order alerts
   useEffect(() => {
-    if (!pusher || !user || user.role !== 'VENDOR') return;
-
-    const vendorChannel = 'vendor-orders';
-    console.log('[Pusher] 📡 Vendor subscribing to:', vendorChannel);
-    
-    const channel = pusher.subscribe(vendorChannel);
-
-    channel.bind('pusher:subscription_succeeded', () => {
-      console.log('[Pusher] ✅ Vendor subscribed to', vendorChannel);
-    });
+    if (!pusher || user?.role !== 'VENDOR') return undefined;
+    const channelName = 'private-vendor-orders';
+    const channel = pusher.subscribe(channelName);
 
     channel.bind('new-order', (data) => {
-      console.log('[Pusher] 🆕 NEW ORDER RECEIVED:', data);
-      
-      const notification = {
-        id: Date.now(),
-        orderId: data.orderId,
-        status: 'PENDING',
-        message: data.message || `New order #${data.orderId} from ${data.customerName}`,
-        timestamp: data.timestamp || new Date().toISOString(),
-        read: false,
-        type: 'new-order'
-      };
-
-      setNotifications(prev => [notification, ...prev]);
-      setUnreadCount(prev => prev + 1);
-      setNewVendorOrders(prev => [data, ...prev]);
+      setNewVendorOrders((prev) => [data, ...prev]);
       setVendorOrdersRefreshTrigger(Date.now());
-      
-      console.log('[Pusher] 🔔 Vendor refresh triggered at:', Date.now());
-
-      window.dispatchEvent(new CustomEvent('show-notification', {
-        detail: notification
-      }));
-
-      try {
-        const audio = new Audio('/notification.mp3');
-        audio.play().catch(e => console.log('Audio play failed:', e));
-      } catch (e) {
-        console.log('Audio not available');
-      }
+      pushNotification(
+        makeNotification({
+          orderId: data.orderId,
+          status: 'PENDING',
+          message: data.message || `New order #${data.orderId}`,
+          timestamp: data.timestamp || new Date().toISOString(),
+          type: 'new-order',
+        }),
+      );
+      playChime();
     });
 
-    return () => {
-      console.log('[Pusher] 🔇 Vendor unsubscribing from', vendorChannel);
-      pusher.unsubscribe(vendorChannel);
-    };
-  }, [pusher, user]);
+    return () => pusher.unsubscribe(channelName);
+  }, [pusher, user, pushNotification]);
 
+  // Store open / closed (public)
   useEffect(() => {
-    if (!pusher) return;
-
-    const storeChannel = 'store-channel';
-    
-    const channel = pusher.subscribe(storeChannel);
+    if (!pusher) return undefined;
+    const channel = pusher.subscribe('store-channel');
 
     channel.bind('status-change', (data) => {
-      console.log('[Pusher] 🏪 Store status changed:', data.isOpen);
       setStoreStatus(data.isOpen);
-
-      const notification = {
-        id: Date.now(),
-        message: data.isOpen 
-          ? '🎉 Store is now OPEN! Start ordering!' 
-          : '🔒 Store is now CLOSED. Check back later!',
-        timestamp: new Date().toISOString(),
-        read: false,
-        type: 'store-status'
-      };
-
-      if (user?.role !== 'VENDOR') {
-        setNotifications(prev => [notification, ...prev]);
-        setUnreadCount(prev => prev + 1);
-
-        window.dispatchEvent(new CustomEvent('show-notification', {
-          detail: notification
-        }));
+      if (userRef.current?.role !== 'VENDOR') {
+        pushNotification(
+          makeNotification({
+            message: data.isOpen ? 'We are open! Start ordering.' : 'The store just closed. See you soon!',
+            type: 'store-status',
+          }),
+        );
       }
     });
 
-    return () => {
-      pusher.unsubscribe(storeChannel);
-    };
-  }, [pusher, user]);
+    return () => pusher.unsubscribe('store-channel');
+  }, [pusher, pushNotification]);
+
+  // Clear per-user state on sign-out / account switch.
+  useEffect(() => {
+    if (!user) {
+      setNotifications([]);
+      setOrderUpdates({});
+      setNewVendorOrders([]);
+    }
+  }, [user]);
 
   const markAsRead = useCallback((notificationId) => {
-    setNotifications(prev => 
-      prev.map(n => n.id === notificationId ? { ...n, read: true } : n)
-    );
-    setUnreadCount(prev => Math.max(0, prev - 1));
+    setNotifications((prev) => prev.map((n) => (n.id === notificationId ? { ...n, read: true } : n)));
   }, []);
 
   const markAllAsRead = useCallback(() => {
-    setNotifications(prev => prev.map(n => ({ ...n, read: true })));
-    setUnreadCount(0);
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   }, []);
 
-  const getOrderUpdate = useCallback((orderId) => {
-    return orderUpdates[orderId] || null;
-  }, [orderUpdates]);
+  const getOrderUpdate = useCallback((orderId) => orderUpdates[orderId] || null, [orderUpdates]);
 
-  const updateStoreStatus = useCallback((isOpen) => {
-    setStoreStatus(isOpen);
-  }, []);
-
-  const clearNewVendorOrders = useCallback(() => {
-    setNewVendorOrders([]);
-  }, []);
-
-  const testNotification = useCallback(() => {
-    const testNotif = {
-      id: Date.now(),
-      orderId: 999,
-      status: 'PROCESSING',
-      message: 'This is a test notification! Your order is being prepared.',
-      timestamp: new Date().toISOString(),
-      read: false
-    };
-
-    setNotifications(prev => [testNotif, ...prev]);
-    setUnreadCount(prev => prev + 1);
-
-    window.dispatchEvent(new CustomEvent('show-notification', {
-      detail: testNotif
-    }));
-
-  }, []);
+  const updateStoreStatus = useCallback((isOpen) => setStoreStatus(isOpen), []);
+  const clearNewVendorOrders = useCallback(() => setNewVendorOrders([]), []);
 
   const value = {
     isConnected,
     notifications,
-    unreadCount,
+    unreadCount: notifications.filter((n) => !n.read).length,
     storeStatus,
-    storeStatusLoading, 
+    storeStatusLoading,
     newVendorOrders,
     vendorOrdersRefreshTrigger,
+    orderUpdates,
     markAsRead,
     markAllAsRead,
     getOrderUpdate,
     updateStoreStatus,
+    refreshStoreStatus,
     clearNewVendorOrders,
-    testNotification
   };
 
-  return (
-    <PusherContext.Provider value={value}>
-      {children}
-    </PusherContext.Provider>
-  );
+  return <PusherContext.Provider value={value}>{children}</PusherContext.Provider>;
 }
 
 export const usePusher = () => {

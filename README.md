@@ -10,7 +10,7 @@
 [![Terraform](https://img.shields.io/badge/Terraform-AWS-7B42BC?style=for-the-badge&logo=terraform)](https://www.terraform.io/)
 [![License](https://img.shields.io/badge/License-ISC-blue?style=for-the-badge)](LICENSE)
 
-[**🌐 Live Demo**](https://campus-bites-web.vercel.app/) · [**📐 Architecture**](./ARCHITECTURE.md) · [**🐛 Report Bug**](https://github.com/ashrith-07/campus-bites/issues)
+[**🌐 Live Demo**](https://campus-bites-web.vercel.app/) · [**📐 Architecture**](./ARCHITECTURE.md) · [**🐛 Report Bug**](https://github.com/ashrith-07/campus_bites/issues)
 
 </div>
 
@@ -75,7 +75,7 @@ The project follows a **production-grade DevOps workflow** with full CI/CD autom
 | -------------------- | -------------------------------------------------- |
 | **Frontend**         | Next.js 16, React 19, Tailwind CSS, Lucide Icons   |
 | **Backend**          | Express 5, Node.js 20, Prisma ORM                  |
-| **Database**         | MySQL (PlanetScale / AWS RDS compatible)           |
+| **Database**         | PostgreSQL (Neon / Supabase / any managed Postgres)|
 | **Real-time**        | Pusher Channels (WebSocket push notifications)     |
 | **Auth**             | JWT (`jsonwebtoken` + `bcryptjs`), 7-day expiry    |
 | **Image Storage**    | Cloudinary                                         |
@@ -109,8 +109,8 @@ The project follows a **production-grade DevOps workflow** with full CI/CD autom
 └──────────┬──────────────────────────┬────────────────────────┘
            │ Prisma ORM               │ Pusher SDK
 ┌──────────▼──────────┐    ┌──────────▼──────────┐
-│   MySQL Database    │    │   Pusher Channels   │
-│  (AWS RDS / Local)  │    │  order updates +    │
+│ PostgreSQL Database │    │   Pusher Channels   │
+│ (Neon / Supabase)   │    │  order updates +    │
 │                     │    │  vendor alerts      │
 └─────────────────────┘    └─────────────────────┘
            │
@@ -131,7 +131,7 @@ Customer → Cart → POST /api/orders/checkout → order ID
 ## 📁 Repository Structure
 
 ```
-campus-bites/
+campus_bites/
 ├── .github/
 │   ├── workflows/
 │   │   ├── ci.yml          ← Lint + test + build on every push/PR
@@ -187,7 +187,7 @@ campus-bites/
 
 - **Node.js** ≥ 20
 - **Docker** and **Docker Compose** (v2)
-- **MySQL** database (local, PlanetScale, or AWS RDS)
+- **PostgreSQL** database (Neon / Supabase free tier, or local via Docker)
 - **Pusher** account (free tier works)
 - **Cloudinary** account (free tier works)
 
@@ -195,15 +195,15 @@ campus-bites/
 
 **1. Clone the repository**
 ```bash
-git clone https://github.com/ashrith-07/campus-bites.git
-cd campus-bites
+git clone https://github.com/ashrith-07/campus_bites.git
+cd campus_bites
 ```
 
 **2. Set up environment variables**
 
 Backend (`backend/.env`):
 ```env
-DATABASE_URL=mysql://USER:PASSWORD@localhost:3306/campus_bites
+DATABASE_URL=postgresql://USER:PASSWORD@localhost:5432/campus_bites
 JWT_SECRET=your-super-secret-jwt-key
 PORT=3001
 NODE_ENV=development
@@ -423,7 +423,7 @@ npm run test:coverage
 
 | Variable                | Required | Description                           |
 | ----------------------- | -------- | ------------------------------------- |
-| `DATABASE_URL`          | ✅        | MySQL connection string               |
+| `DATABASE_URL`          | ✅        | PostgreSQL connection string          |
 | `JWT_SECRET`            | ✅        | Secret key for signing JWTs           |
 | `PORT`                  | ✅        | Server port (default: `3001`)         |
 | `NODE_ENV`              | ✅        | `development` / `production` / `test` |
@@ -496,7 +496,7 @@ Enums: UserRole {CUSTOMER, VENDOR} · OrderStatus {PENDING, PROCESSING, READY, C
 | **Prisma over raw SQL**                   | Type-safe queries, schema-first migrations, and readable models reduce runtime bugs                                |
 | **Next.js App Router**                    | SSR improves initial load & SEO; file-system routing keeps pages organized                                         |
 | **JWT over Sessions**                     | Stateless — scales horizontally; no session store required; clean for API clients                                  |
-| **Mock Prisma in tests**                  | Tests run in CI without a live MySQL instance; faster execution; unit tests test logic, not the DB driver          |
+| **Mock Prisma in tests**                  | Tests run in CI without a live database; faster execution; unit tests test logic, not the DB driver          |
 | **Idempotent deploy scripts**             | Safe to re-run on network failure; `mkdir -p`, `pm2 describe                                                       |  | start`, `git reset --hard` prevent corruption |
 | **Dependabot with major-version pinning** | Auto-PRs keep dependencies fresh; manual review gate prevents surprise breaking changes for Next.js, React, Prisma |
 | **t3.small + 1 GB swap**                  | Balances cost vs. capacity for running two Node processes + Docker builds on a single instance                     |

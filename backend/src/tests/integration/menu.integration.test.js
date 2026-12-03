@@ -5,8 +5,10 @@
 
 // ── Mock Prisma shared util ────────────────────────────────────────────────────
 jest.mock('../../utils/prisma', () => ({
+  orderItem: { count: jest.fn().mockResolvedValue(0) },
   menuItem: {
     findMany: jest.fn(),
+    findFirst: jest.fn().mockResolvedValue(null),
     findUnique: jest.fn(),
     create: jest.fn(),
     update: jest.fn(),

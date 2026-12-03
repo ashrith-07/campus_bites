@@ -1,321 +1,314 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../utils/prisma');
+const { HttpError } = require('../middleware/errors');
+const { round2, serializeOrder } = require('../utils/serialize');
+const { sendOrderUpdate, sendVendorOrderAlert } = require('../utils/pusher');
+
+const TAX_RATE = 0.05; // 5% GST, shown to the customer at checkout
+
+// Allowed status changes. COMPLETED and CANCELLED are final.
+const TRANSITIONS = {
+  PENDING: ['PROCESSING', 'CANCELLED'],
+  PROCESSING: ['READY', 'CANCELLED'],
+  READY: ['COMPLETED', 'CANCELLED'],
+  COMPLETED: [],
+  CANCELLED: [],
+};
+
+const STATUS_MESSAGES = {
+  PENDING: (id) => `Your order #${id} has been placed and is awaiting confirmation`,
+  PROCESSING: (id) => `Your order #${id} is being prepared`,
+  READY: (id) => `Your order #${id} is ready for pickup`,
+  COMPLETED: (id) => `Your order #${id} has been completed. Enjoy your meal!`,
+  CANCELLED: (id) => `Your order #${id} has been cancelled`,
+};
+
+const ORDER_INCLUDE = {
+  items: { include: { menuItem: true } },
+  user: { select: { id: true, name: true, email: true } },
+};
+
+const handleError = (res, error, fallback) => {
+  if (error instanceof HttpError) {
+    return res.status(error.status).json({ error: error.message, ...(error.details && { details: error.details }) });
+  }
+  console.error(`[Orders] ${fallback}:`, error);
+  return res.status(500).json({ error: fallback });
+};
+
+// Prices a cart from the database. Merges duplicate lines, and rejects items
+// that are missing, switched off, or don't have enough stock.
+async function priceItems(db, items) {
+  const quantities = new Map();
+  for (const { menuItemId, quantity } of items) {
+    quantities.set(menuItemId, (quantities.get(menuItemId) || 0) + quantity);
+  }
+
+  const menuItems = await db.menuItem.findMany({ where: { id: { in: [...quantities.keys()] } } });
+  const byId = new Map(menuItems.map((m) => [m.id, m]));
+
+  const problems = [];
+  const lines = [];
+  for (const [menuItemId, quantity] of quantities) {
+    const item = byId.get(menuItemId);
+    if (!item || !item.isAvailable) {
+      problems.push({ menuItemId, name: item?.name, reason: 'UNAVAILABLE' });
+    } else if (item.stock < quantity) {
+      problems.push({ menuItemId, name: item.name, reason: 'INSUFFICIENT_STOCK', available: item.stock });
+    } else {
+      const unitPrice = Number(item.price);
+      lines.push({ menuItemId, name: item.name, quantity, unitPrice, lineTotal: round2(unitPrice * quantity) });
+    }
+  }
+
+  if (problems.length) {
+    throw new HttpError(409, 'Some items in your cart are no longer available', problems);
+  }
+
+  const subtotal = round2(lines.reduce((sum, l) => sum + l.lineTotal, 0));
+  const tax = round2(subtotal * TAX_RATE);
+  return { lines, subtotal, tax, total: round2(subtotal + tax) };
+}
+
+async function assertStoreOpen(db) {
+  const setting = await db.storeSetting.findUnique({ where: { key: 'isOpen' } });
+  if (setting && setting.value === 'false') {
+    throw new HttpError(409, 'The store is currently closed. Please try again later.');
+  }
+}
+
+function assertExpectedTotal(expected, quote) {
+  if (expected !== undefined && Math.abs(expected - quote.total) > 0.01) {
+    throw new HttpError(409, 'Prices have changed since you added these items. Please review your cart.', {
+      code: 'PRICE_CHANGED',
+      quote,
+    });
+  }
+}
 
 const createCheckout = async (req, res) => {
   try {
-    const { totalAmount, items } = req.body;
+    await assertStoreOpen(prisma);
+    const quote = await priceItems(prisma, req.body.items);
+    assertExpectedTotal(req.body.totalAmount, quote);
 
-    if (!req.user || !req.user.id) {
-      return res.status(401).json({ error: 'User not authenticated' });
-    }
-
-    if (!items || !Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({ error: 'Items are required' });
-    }
-    if (!totalAmount || totalAmount <= 0) {
-      return res.status(400).json({ error: 'Valid total amount is required' });
-    }
-
-    const mockOrderId = `order_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-    console.log('[Mock Payment] Order created:', mockOrderId, 'for user:', req.user.id);
-
+    // Payments are simulated (no real gateway is wired up yet).
+    const checkoutId = `order_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
     res.json({
       success: true,
-      orderId: mockOrderId,
-      amount: Math.round(totalAmount * 100),
+      orderId: checkoutId,
+      amount: Math.round(quote.total * 100),
       currency: 'INR',
-      keyId: 'rzp_test_mock',
+      quote,
     });
   } catch (error) {
-    console.error('Error creating checkout:', error);
-    res.status(500).json({ error: 'Failed to create checkout' });
+    handleError(res, error, 'Failed to create checkout');
   }
 };
 
 const confirmOrder = async (req, res) => {
   try {
-    const { totalAmount, items, paymentId, orderId } = req.body;
-
-    if (!req.user || !req.user.id) {
-      console.error('[Order] User not authenticated - req.user:', req.user);
-      return res.status(401).json({ error: 'User not authenticated' });
-    }
-
     const userId = req.user.id;
-    console.log('[Order] Confirming order for user:', userId);
+    const { items, totalAmount, paymentId, orderId: checkoutId } = req.body;
+    const paymentRef = paymentId || checkoutId || null;
 
-    if (!items || !Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({ error: 'Items are required' });
+    // Idempotency: a retried/double-clicked confirmation returns the order
+    // that was already created for this payment instead of a duplicate.
+    if (paymentRef) {
+      const existing = await prisma.order.findFirst({
+        where: { userId, paymentIntentId: paymentRef },
+        include: ORDER_INCLUDE,
+      });
+      if (existing) {
+        return res.status(200).json({ success: true, order: serializeOrder(existing), duplicate: true });
+      }
     }
 
-    if (!totalAmount || totalAmount <= 0) {
-      return res.status(400).json({ error: 'Valid total amount is required' });
-    }
+    const order = await prisma.$transaction(async (tx) => {
+      await assertStoreOpen(tx);
+      const quote = await priceItems(tx, items);
+      assertExpectedTotal(totalAmount, quote);
 
-    const order = await prisma.order.create({
-      data: {
-        userId: userId,
-        total: parseFloat(totalAmount),
-        status: 'PENDING',
-        paymentIntentId: paymentId || orderId,
-        items: {
-          create: items.map(item => ({
-            menuItemId: parseInt(item.menuItemId),
-            quantity: parseInt(item.quantity),
-          })),
-        },
-      },
-      include: {
-        items: {
-          include: {
-            menuItem: true,
+      // Conditional decrement: only succeeds if enough stock is still there,
+      // so two customers can never buy the last item at the same time.
+      for (const line of quote.lines) {
+        const result = await tx.menuItem.updateMany({
+          where: { id: line.menuItemId, isAvailable: true, stock: { gte: line.quantity } },
+          data: { stock: { decrement: line.quantity } },
+        });
+        if (result.count !== 1) {
+          throw new HttpError(409, `${line.name} just sold out. Please update your cart.`, [
+            { menuItemId: line.menuItemId, name: line.name, reason: 'INSUFFICIENT_STOCK' },
+          ]);
+        }
+      }
+
+      return tx.order.create({
+        data: {
+          userId,
+          total: quote.total,
+          status: 'PENDING',
+          paymentIntentId: paymentRef,
+          items: {
+            create: quote.lines.map((l) => ({
+              menuItemId: l.menuItemId,
+              quantity: l.quantity,
+              unitPrice: l.unitPrice,
+            })),
           },
         },
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-      },
+        include: ORDER_INCLUDE,
+      });
     });
 
-    if (global.sendOrderUpdate) {
-      await global.sendOrderUpdate(userId, {
+    const payload = serializeOrder(order);
+    const timestamp = new Date().toISOString();
+
+    await Promise.all([
+      sendOrderUpdate(userId, {
         orderId: order.id,
         status: 'PENDING',
         message: `Your order #${order.id} has been placed successfully!`,
-        timestamp: new Date().toISOString(),
-      });
-    }
-
-    if (global.sendVendorOrderAlert) {
-      await global.sendVendorOrderAlert({
+        timestamp,
+      }),
+      sendVendorOrderAlert({
         orderId: order.id,
         customerName: order.user.name,
-        customerEmail: order.user.email,
-        total: order.total,
-        itemCount: order.items.length,
-        items: order.items.map(item => ({
-          name: item.menuItem.name,
-          quantity: item.quantity,
-          price: item.menuItem.price,
-        })),
-        message: `New order #${order.id} from ${order.user.name}`,
-        timestamp: new Date().toISOString(),
-      });
-    }
+        total: payload.total,
+        itemCount: payload.items.length,
+        items: payload.items.map((l) => ({ name: l.menuItem?.name, quantity: l.quantity, price: l.unitPrice })),
+        message: `New order #${order.id} from ${order.user.name || 'a customer'}`,
+        timestamp,
+      }),
+    ]);
 
-    console.log('[Order] Created successfully:', order.id, 'for user:', userId);
-    res.status(201).json({ success: true, order });
+    res.status(201).json({ success: true, order: payload });
   } catch (error) {
-    console.error('Error confirming order:', error);
-    res.status(500).json({
-      error: 'Failed to confirm order',
-      details: error.message,
-    });
+    handleError(res, error, 'Failed to place order');
   }
 };
 
 const getAllOrders = async (req, res) => {
   try {
-    if (!req.user || !req.user.id) {
-      return res.status(401).json({ error: 'User not authenticated' });
-    }
+    const { status, limit } = req.query || {};
+    const take = Math.min(Math.max(parseInt(limit, 10) || 100, 1), 200);
 
-    const whereClause = req.user.role === 'VENDOR'
-      ? {}
-      : { userId: req.user.id };
+    const where = req.user.role === 'VENDOR' ? {} : { userId: req.user.id };
+    if (status && TRANSITIONS[status]) where.status = status;
 
     const orders = await prisma.order.findMany({
-      where: whereClause,
-      include: {
-        items: {
-          include: {
-            menuItem: true,
-          },
-        },
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-      },
+      where,
+      include: ORDER_INCLUDE,
       orderBy: { createdAt: 'desc' },
+      take,
     });
 
-    res.json({ orders });
+    res.json({ orders: orders.map(serializeOrder) });
   } catch (error) {
-    console.error('Error fetching orders:', error);
-    res.status(500).json({ error: 'Failed to fetch orders' });
+    handleError(res, error, 'Failed to fetch orders');
   }
 };
 
 const getOrderById = async (req, res) => {
   try {
-    if (!req.user || !req.user.id) {
-      return res.status(401).json({ error: 'User not authenticated' });
-    }
+    const order = await prisma.order.findUnique({ where: { id: req.params.id }, include: ORDER_INCLUDE });
 
-    const orderId = parseInt(req.params.id);
-    const order = await prisma.order.findUnique({
-      where: { id: orderId },
-      include: {
-        items: {
-          include: {
-            menuItem: true,
-          },
-        },
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-      },
-    });
-
-    if (!order) {
+    // Same 404 whether it doesn't exist or belongs to someone else, so order
+    // ids can't be probed.
+    if (!order || (req.user.role !== 'VENDOR' && order.userId !== req.user.id)) {
       return res.status(404).json({ error: 'Order not found' });
     }
 
-    if (req.user.role !== 'VENDOR' && order.userId !== req.user.id) {
-      return res.status(403).json({ error: 'Unauthorized to view this order' });
-    }
-
-    res.json({ order });
+    res.json({ order: serializeOrder(order) });
   } catch (error) {
-    console.error('Error fetching order:', error);
-    res.status(500).json({ error: 'Failed to fetch order' });
+    handleError(res, error, 'Failed to fetch order');
   }
 };
+
+// Moves an order to a new status atomically. Cancelling puts the stock back.
+async function changeStatus(orderId, nextStatus, actor) {
+  const updated = await prisma.$transaction(async (tx) => {
+    const order = await tx.order.findUnique({ where: { id: orderId }, include: { items: true } });
+
+    if (!order || (actor.role !== 'VENDOR' && order.userId !== actor.id)) {
+      throw new HttpError(404, 'Order not found');
+    }
+    if (order.status === nextStatus) {
+      throw new HttpError(409, `Order is already ${nextStatus.toLowerCase()}`);
+    }
+    if (!TRANSITIONS[order.status].includes(nextStatus)) {
+      throw new HttpError(409, `Cannot change an order from ${order.status} to ${nextStatus}`, {
+        allowed: TRANSITIONS[order.status],
+      });
+    }
+    if (actor.role !== 'VENDOR' && !(nextStatus === 'CANCELLED' && order.status === 'PENDING')) {
+      throw new HttpError(403, 'You can only cancel an order before the kitchen starts preparing it');
+    }
+
+    // Guard against two staff members changing the same order at once.
+    const result = await tx.order.updateMany({
+      where: { id: orderId, status: order.status },
+      data: { status: nextStatus },
+    });
+    if (result.count !== 1) {
+      throw new HttpError(409, 'This order was just updated by someone else. Please refresh.');
+    }
+
+    if (nextStatus === 'CANCELLED') {
+      for (const line of order.items) {
+        await tx.menuItem.update({
+          where: { id: line.menuItemId },
+          data: { stock: { increment: line.quantity } },
+        });
+      }
+    }
+
+    return tx.order.findUnique({ where: { id: orderId }, include: ORDER_INCLUDE });
+  });
+
+  const byVendor = actor.role === 'VENDOR';
+  await sendOrderUpdate(updated.userId, {
+    orderId,
+    status: nextStatus,
+    message:
+      nextStatus === 'CANCELLED' && byVendor
+        ? `Your order #${orderId} was cancelled by the restaurant`
+        : STATUS_MESSAGES[nextStatus](orderId),
+    timestamp: new Date().toISOString(),
+  });
+
+  return serializeOrder(updated);
+}
 
 const updateOrderStatus = async (req, res) => {
   try {
-    if (!req.user || !req.user.id) {
-      return res.status(401).json({ error: 'User not authenticated' });
-    }
-
-    const orderId = parseInt(req.params.id);
-    const { status } = req.body;
-
-    const validStatuses = ['PENDING', 'PROCESSING', 'READY', 'COMPLETED', 'CANCELLED'];
-    if (!validStatuses.includes(status)) {
-      return res.status(400).json({ error: 'Invalid status', validStatuses });
-    }
-
-    const existingOrder = await prisma.order.findUnique({
-      where: { id: orderId },
-      include: {
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-      },
-    });
-
-    if (!existingOrder) {
-      return res.status(404).json({ error: 'Order not found' });
-    }
-
-    const updatedOrder = await prisma.order.update({
-      where: { id: orderId },
-      data: { status },
-      include: {
-        items: {
-          include: {
-            menuItem: true,
-          },
-        },
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-      },
-    });
-
-    const statusMessages = {
-      'PENDING': `Your order #${orderId} is pending confirmation`,
-      'PROCESSING': `Your order #${orderId} is being prepared! 👨‍🍳`,
-      'READY': `Your order #${orderId} is ready for pickup! 🎉`,
-      'COMPLETED': `Your order #${orderId} has been completed. Thank you!`,
-      'CANCELLED': `Your order #${orderId} has been cancelled`,
-    };
-
-    if (global.sendOrderUpdate) {
-      await global.sendOrderUpdate(existingOrder.userId, {
-        orderId,
-        status,
-        message: statusMessages[status],
-        timestamp: new Date().toISOString(),
-      });
-    }
-
-    console.log(`[Order ${orderId}] Status updated to ${status} by vendor ${req.user.id}`);
-    res.json({ success: true, order: updatedOrder });
+    const order = await changeStatus(req.params.id, req.body.status, req.user);
+    res.json({ success: true, order });
   } catch (error) {
-    console.error('Error updating order:', error);
-    res.status(500).json({ error: 'Failed to update order' });
+    handleError(res, error, 'Failed to update order');
   }
 };
 
-const deleteOrder = async (req, res) => {
+// Orders are never hard-deleted (that destroyed sales history). "Deleting"
+// an order cancels it.
+const cancelOrder = async (req, res) => {
   try {
-    if (!req.user || !req.user.id) {
-      return res.status(401).json({ error: 'User not authenticated' });
-    }
-
-    const orderId = parseInt(req.params.id);
-    const order = await prisma.order.findUnique({
-      where: { id: orderId },
-    });
-
-    if (!order) {
-      return res.status(404).json({ error: 'Order not found' });
-    }
-
-    if (req.user.role !== 'VENDOR' && order.userId !== req.user.id) {
-      return res.status(403).json({ error: 'Unauthorized to delete this order' });
-    }
-
-    if (order.status === 'COMPLETED') {
-      return res.status(400).json({ error: 'Cannot delete completed orders' });
-    }
-
-    await prisma.orderItem.deleteMany({ where: { orderId } });
-    await prisma.order.delete({ where: { id: orderId } });
-
-    if (req.user.role === 'VENDOR' && global.sendOrderUpdate) {
-      await global.sendOrderUpdate(order.userId, {
-        orderId,
-        status: 'CANCELLED',
-        message: `Your order #${orderId} has been cancelled by the vendor`,
-        timestamp: new Date().toISOString(),
-      });
-    }
-
-    res.json({ success: true, message: 'Order deleted successfully' });
+    const order = await changeStatus(req.params.id, 'CANCELLED', req.user);
+    res.json({ success: true, order, message: 'Order cancelled' });
   } catch (error) {
-    console.error('Error deleting order:', error);
-    res.status(500).json({ error: 'Failed to delete order' });
+    handleError(res, error, 'Failed to cancel order');
   }
 };
 
 module.exports = {
+  TAX_RATE,
+  TRANSITIONS,
+  priceItems,
   createCheckout,
   confirmOrder,
   getAllOrders,
   getOrderById,
   updateOrderStatus,
-  deleteOrder,
+  cancelOrder,
+  // Backwards-compatible name for the DELETE route
+  deleteOrder: cancelOrder,
 };

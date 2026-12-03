@@ -16,8 +16,11 @@ export default function MenuCard({ item }) {
   const cartItem = cart.find(cartItem => cartItem.id === item.id);
   const quantity = cartItem ? cartItem.quantity : 0;
 
+  const soldOut = item.soldOut || item.stock <= 0;
+  const atMax = quantity >= Math.min(20, item.stock ?? 20);
+
   const handleAddToCart = () => {
-   
+    if (soldOut) return;
     if (!user) {
       router.push('/auth/login');
       return;
@@ -31,6 +34,7 @@ export default function MenuCard({ item }) {
       router.push('/auth/login');
       return;
     }
+    if (atMax) return;
     updateQuantity(item.id, quantity + 1);
   };
 
@@ -136,10 +140,11 @@ export default function MenuCard({ item }) {
           ) : (
             <button
               onClick={handleAddToCart}
-              className="bg-secondary text-secondary-foreground px-3 sm:px-4 py-2 sm:py-2.5 rounded-lg sm:rounded-xl hover:opacity-90 transition-all active:scale-95 flex items-center gap-1 sm:gap-2 font-semibold text-sm"
+              disabled={soldOut}
+              className="bg-secondary text-secondary-foreground px-3 sm:px-4 py-2 sm:py-2.5 rounded-lg sm:rounded-xl hover:opacity-90 transition-all active:scale-95 flex items-center gap-1 sm:gap-2 font-semibold text-sm disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              <Plus className="w-3 h-3 sm:w-4 sm:h-4" />
-              <span>Add</span>
+              {!soldOut && <Plus className="w-3 h-3 sm:w-4 sm:h-4" />}
+              <span>{soldOut ? 'Sold out' : 'Add'}</span>
             </button>
           )}
         </div>

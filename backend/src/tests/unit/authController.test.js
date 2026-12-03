@@ -44,28 +44,23 @@ describe('Auth Controller – signup', () => {
     jest.clearAllMocks();
   });
 
-  test('returns 400 when email is missing', async () => {
-    const req = { body: { password: 'pass123' } };
-    const res = mockRes();
-
-    await signup(req, res);
-
-    expect(res.status).toHaveBeenCalledWith(400);
-    expect(res.json).toHaveBeenCalledWith(
-      expect.objectContaining({ error: expect.any(String) }),
-    );
+  // Input validation now happens in the validate() middleware before the
+  // controller runs, so these check the schema directly.
+  test('schema rejects a missing email', () => {
+    const { signupSchema } = require('../../validations/schemas');
+    expect(signupSchema.safeParse({ name: 'Al', password: 'password123' }).success).toBe(false);
   });
 
-  test('returns 400 when password is missing', async () => {
-    const req = { body: { email: 'test@test.com' } };
-    const res = mockRes();
-
-    await signup(req, res);
-
-    expect(res.status).toHaveBeenCalledWith(400);
+  test('schema rejects a short password and normalises email', () => {
+    const { signupSchema } = require('../../validations/schemas');
+    expect(signupSchema.safeParse({ name: 'Al', email: 'a@b.com', password: 'short' }).success).toBe(false);
+    const ok = signupSchema.safeParse({ name: ' Al ', email: ' A@B.com ', password: 'password123' });
+    expect(ok.success).toBe(true);
+    expect(ok.data.email).toBe('a@b.com');
+    expect(ok.data.name).toBe('Al');
   });
 
-  test('returns 400 when user already exists', async () => {
+  test('returns 409 when user already exists', async () => {
     prisma.user.findUnique.mockResolvedValueOnce({ id: 1, email: 'dup@test.com' });
 
     const req = { body: { name: 'Dup', email: 'dup@test.com', password: 'pass' } };
@@ -73,9 +68,9 @@ describe('Auth Controller – signup', () => {
 
     await signup(req, res);
 
-    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.status).toHaveBeenCalledWith(409);
     expect(res.json).toHaveBeenCalledWith(
-      expect.objectContaining({ error: 'User already exists' }),
+      expect.objectContaining({ error: 'An account with this email already exists' }),
     );
   });
 
@@ -121,13 +116,9 @@ describe('Auth Controller – login', () => {
     jest.clearAllMocks();
   });
 
-  test('returns 400 when credentials missing', async () => {
-    const req = { body: {} };
-    const res = mockRes();
-
-    await login(req, res);
-
-    expect(res.status).toHaveBeenCalledWith(400);
+  test('schema rejects missing credentials', () => {
+    const { loginSchema } = require('../../validations/schemas');
+    expect(loginSchema.safeParse({}).success).toBe(false);
   });
 
   test('returns 401 when user not found', async () => {
@@ -140,7 +131,7 @@ describe('Auth Controller – login', () => {
 
     expect(res.status).toHaveBeenCalledWith(401);
     expect(res.json).toHaveBeenCalledWith(
-      expect.objectContaining({ error: 'Invalid credentials' }),
+      expect.objectContaining({ error: 'Invalid email or password' }),
     );
   });
 

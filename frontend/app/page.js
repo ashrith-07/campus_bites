@@ -1,7 +1,8 @@
 'use client';
 
 import { Suspense } from 'react';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useCart } from '@/contexts/CartContext';
 import { useSearchParams } from 'next/navigation';
 import MenuCard from '@/components/ui/MenuCard';
 import CartSidebar from '@/components/ui/CartSidebar';
@@ -11,21 +12,22 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useSocket } from '@/contexts/PusherContext';
 
 function HomeContent() {
-  const categories = ['All', 'Pizza', 'Rolls', 'Beverages', 'Desserts', 'Sandwiches', 'Snacks', 'Pasta'];
   const searchParams = useSearchParams();
   const searchQuery = searchParams.get('search') || '';
   const { user } = useAuth();
   
   const { storeStatus, storeStatusLoading } = useSocket();
+  const { syncWithMenu, hydrated } = useCart();
 
   const [menuItems, setMenuItems] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  const fetchMenuItems = async () => {
+  const fetchMenuItems = useCallback(async () => {
     try {
       setLoading(true);
+      setError(null);
       const data = await api.getMenuItems();
 
       const formatted = data.map(item => {
@@ -56,16 +58,26 @@ function HomeContent() {
 
       setMenuItems(formatted);
     } catch (err) {
-      setError('Failed to load menu items');
-      console.error(err);
+      setError(err.message || 'Failed to load menu items');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchMenuItems();
-  }, []);
+  }, [fetchMenuItems]);
+
+  // Keep the saved cart honest: live prices, stock, and removed items.
+  useEffect(() => {
+    if (hydrated && menuItems.length) syncWithMenu(menuItems);
+  }, [hydrated, menuItems, syncWithMenu]);
+
+  // Categories come from the data, so new categories show up automatically.
+  const categories = useMemo(
+    () => ['All', ...Array.from(new Set(menuItems.map((i) => i.category))).sort()],
+    [menuItems],
+  );
 
   if (storeStatusLoading) {
     return (
@@ -141,7 +153,13 @@ function HomeContent() {
           </div>
         ) : error ? (
           <div className="text-center py-12">
-            <p className="text-destructive">{error}</p>
+            <p className="text-destructive mb-4">Failed to load menu items. {error}</p>
+            <button
+              onClick={fetchMenuItems}
+              className="px-5 py-2.5 rounded-lg bg-secondary text-secondary-foreground font-semibold hover:opacity-90"
+            >
+              Try again
+            </button>
           </div>
         ) : filteredItems.length === 0 ? (
           <div className="text-center py-12">
