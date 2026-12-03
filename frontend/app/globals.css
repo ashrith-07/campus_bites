@@ -4,201 +4,94 @@
 
 @layer base {
   :root {
-   
-    --background: 40 20% 97%;
-    --foreground: 0 0% 10%;
-    
-    
+    /* Warm neutral surfaces */
+    --background: 30 25% 98%;
+    --foreground: 24 12% 9%;
     --card: 0 0% 100%;
-    --card-foreground: 0 0% 10%;
-    
+    --card-foreground: 24 12% 9%;
     --popover: 0 0% 100%;
-    --popover-foreground: 0 0% 10%;
-    
-    
-    --primary: 0 0% 9%;
-    --primary-foreground: 0 0% 98%;
-    
-    
-    --secondary: 25 75% 55%;
-    --secondary-foreground: 0 0% 100%;
-    
-    
-    --muted: 40 20% 94%;
-    --muted-foreground: 0 0% 45%;
-    
-    
-    --accent: 40 20% 94%;
-    --accent-foreground: 0 0% 9%;
-    
-    
-    --destructive: 0 84% 60%;
-    --destructive-foreground: 0 0% 98%;
-    
-    
-    --success: 142 76% 36%;
-    --success-foreground: 0 0% 98%;
-    
-  
-    --border: 40 20% 88%;
-    --input: 40 20% 88%;
-    
- 
-    --ring: 25 75% 55%;
-    --radius: 1rem;
+    --popover-foreground: 24 12% 9%;
+
+    /* Brand: burnt orange (AA contrast with white text) */
+    --primary: 18 86% 42%;
+    --primary-foreground: 0 0% 100%;
+    --primary-soft: 24 90% 95%;
+
+    --secondary: 30 18% 94%;
+    --secondary-foreground: 24 12% 12%;
+    --muted: 30 18% 95%;
+    --muted-foreground: 25 7% 40%;
+    --accent: 30 22% 93%;
+    --accent-foreground: 24 12% 12%;
+
+    /* Dark surface for brand panels */
+    --ink: 24 14% 10%;
+    --ink-foreground: 30 25% 96%;
+
+    /* Status */
+    --destructive: 0 72% 46%;
+    --destructive-foreground: 0 0% 100%;
+    --destructive-soft: 0 86% 96%;
+    --success: 152 62% 30%;
+    --success-foreground: 0 0% 100%;
+    --success-soft: 145 60% 94%;
+    --warning: 32 92% 38%;
+    --warning-foreground: 0 0% 100%;
+    --warning-soft: 42 100% 93%;
+    --info: 214 78% 44%;
+    --info-foreground: 0 0% 100%;
+    --info-soft: 214 100% 96%;
+
+    --border: 30 14% 89%;
+    --input: 30 12% 85%;
+    --ring: 18 86% 42%;
+    --radius: 0.75rem;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+
+  /* iOS zooms into inputs below 16px */
+  @media (max-width: 640px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 }
 
 @layer utilities {
-  
-  .scrollbar-hide {
+  .scrollbar-none {
     -ms-overflow-style: none;
     scrollbar-width: none;
   }
-  .scrollbar-hide::-webkit-scrollbar {
+  .scrollbar-none::-webkit-scrollbar {
     display: none;
   }
-
- 
-  .transition-smooth {
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  }
-}
-
-
-@keyframes slide-in {
-  from {
-    transform: translateX(100%);
-    opacity: 0;
-  }
-  to {
-    transform: translateX(0);
-    opacity: 1;
-  }
-}
-
-@keyframes fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes scale-in {
-  from {
-    transform: scale(0.9);
-    opacity: 0;
-  }
-  to {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-
-.animate-slide-in {
-  animation: slide-in 0.3s ease-out;
-}
-
-.animate-fade-in {
-  animation: fade-in 0.3s ease-out;
-}
-
-.animate-scale-in {
-  animation: scale-in 0.2s ease-out;
-}
-
-
-@media (max-width: 768px) {
- 
-  input, select, textarea {
-    font-size: 16px !important;
-  }
-  
-
-  button, a {
-    min-height: 44px;
-    min-width: 44px;
-  }
-}
-
-
-html {
-  scroll-behavior: smooth;
-}
-
-
-*:focus-visible {
-  outline: 2px solid hsl(var(--ring));
-  outline-offset: 2px;
-}
-
-@media (max-width: 640px) {
- 
-  .max-w-7xl {
-    padding-left: 1rem;
-    padding-right: 1rem;
-  }
-
-  
-  h1 {
-    font-size: 1.5rem !important;
-  }
-
-  h2 {
-    font-size: 1.25rem !important;
-  }
-
-  
-  button, a, input {
-    min-height: 44px;
-  }
-
-
-  .sm\:flex-row {
-    flex-direction: column;
-  }
-}
-
-
-@media (min-width: 641px) and (max-width: 1024px) {
-  .grid {
-    gap: 1rem;
-  }
-}
-
-
-.scrollbar-hide::-webkit-scrollbar {
-  display: none;
-}
-
-
-.scrollbar-hide {
-  -ms-overflow-style: none;  
-  scrollbar-width: none; 
-}
-
-
-html {
-  scroll-behavior: smooth;
-}
-
-
-body {
-  overflow-x: hidden;
-}
-
-
-@keyframes slide-in {
-  from {
-    transform: translateX(100%);
-  }
-  to {
-    transform: translateX(0);
-  }
-}
-
-.animate-slide-in {
-  animation: slide-in 0.3s ease-out;
 }

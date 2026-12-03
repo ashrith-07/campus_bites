@@ -44,7 +44,7 @@ const ITEM = {
 };
 
 // Import component AFTER all mocks are declared
-const MenuCard = require("@/components/ui/MenuCard").default;
+const MenuCard = require("@/components/shop/MenuCard").default;
 
 beforeEach(() => {
   jest.clearAllMocks();

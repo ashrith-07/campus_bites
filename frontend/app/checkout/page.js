@@ -1,252 +1,209 @@
 'use client';
-import { useState, useEffect, useRef } from 'react';
+
+import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, CreditCard, Clock, Lock, MapPin } from 'lucide-react';
+import { ArrowLeft, CreditCard, Lock, MapPin, ShieldCheck } from 'lucide-react';
 import { useCart } from '@/contexts/CartContext';
 import { useAuth } from '@/contexts/AuthContext';
-import { loginUrl } from '@/lib/navigation';
+import { usePusher } from '@/contexts/PusherContext';
+import { Logo } from '@/components/ui/logo';
+import { Button } from '@/components/ui/button';
+import { Alert, PageLoader } from '@/components/ui/feedback';
+import FoodImage from '@/components/shop/FoodImage';
 import { api, describeError } from '@/lib/api';
+import { formatPrice, pluralize } from '@/lib/format';
+import { TAX_RATE } from '@/lib/orders';
+import { loginUrl } from '@/lib/navigation';
+
+function Section({ icon: Icon, title, children }) {
+  return (
+    <section className="rounded-xl border bg-card p-5 shadow-card sm:p-6">
+      <div className="flex items-center gap-3">
+        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-muted text-foreground">
+          <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+        </span>
+        <h2 className="text-base font-semibold text-foreground">{title}</h2>
+      </div>
+      <div className="mt-4">{children}</div>
+    </section>
+  );
+}
 
 export default function CheckoutPage() {
   const router = useRouter();
-  const { cart, getCartTotal, clearCart, syncWithMenu } = useCart();
+  const { cart, getCartTotal, getCartCount, clearCart, syncWithMenu, setShowCart, hydrated } = useCart();
   const { user, token, loading: authLoading } = useAuth();
-  const [paymentMethod] = useState('razorpay');
-  const [loading, setLoading] = useState(false);
+  const { storeStatus } = usePusher();
+  const [placing, setPlacing] = useState(false);
   const [error, setError] = useState('');
-  const [initializing, setInitializing] = useState(true);
   const orderPlacedRef = useRef(false);
 
   useEffect(() => {
-    if (authLoading) return;
-    if (!token) {
-      router.replace(loginUrl());
-      return;
-    }
-    if (cart.length === 0 && !orderPlacedRef.current) {
-      router.push('/');
-      return;
-    }
-    setInitializing(false);
-  }, [token, cart, router, authLoading]);
+    if (authLoading || !hydrated) return;
+    if (!token) router.replace(loginUrl());
+    else if (cart.length === 0 && !orderPlacedRef.current) router.replace('/');
+  }, [authLoading, hydrated, token, cart.length, router]);
 
-  if (authLoading || initializing) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-4 border-secondary border-t-transparent mx-auto mb-4"></div>
-          <p className="text-muted-foreground">Loading checkout...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!token || (cart.length === 0 && !orderPlacedRef.current)) {
-    return null;
+  if (authLoading || !hydrated || !token || (cart.length === 0 && !orderPlacedRef.current)) {
+    return <PageLoader label="Loading checkout" />;
   }
 
   const subtotal = getCartTotal();
-  const gst = subtotal * 0.05;
-  const total = subtotal + gst;
+  const tax = Math.round(subtotal * TAX_RATE * 100) / 100;
+  const total = Math.round((subtotal + tax) * 100) / 100;
+  const closed = storeStatus === false;
 
-  const handlePlaceOrder = async () => {
-    if (loading) return; // guard against double submission
+  const editCart = () => {
+    router.push('/');
+    setShowCart(true);
+  };
+
+  const placeOrder = async () => {
+    if (placing) return;
+    setPlacing(true);
+    setError('');
     try {
-      setLoading(true);
-      setError('');
       const items = cart.map((item) => ({ menuItemId: item.id, quantity: item.quantity }));
+      // The server prices the order from the database; our total only lets it
+      // tell us if prices changed since the menu loaded.
+      const quote = await api.checkout(items, total);
 
-      // The server prices the order from the database; we send our total
-      // only so it can tell us if prices changed since the menu loaded.
-      const checkoutData = await api.checkout(items, Math.round(total * 100) / 100);
+      // Demo payment step: no real gateway is connected.
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      const paymentId = `pay_demo_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 
-      // Simulated payment step (no real gateway is connected yet).
-      await new Promise((resolve) => setTimeout(resolve, 1200));
-      const paymentId = `pay_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
-
-      const confirmData = await api.confirmOrder({
+      const { order } = await api.confirmOrder({
         items,
-        totalAmount: checkoutData.quote.total,
+        totalAmount: quote.quote.total,
         paymentId,
-        orderId: checkoutData.orderId,
+        orderId: quote.orderId,
       });
 
       orderPlacedRef.current = true;
       clearCart();
-      router.push(`/order-success?orderId=${confirmData.order.id}`);
+      router.replace(`/order-success?orderId=${order.id}`);
     } catch (err) {
       if (err.details?.code === 'PRICE_CHANGED' || Array.isArray(err.details)) {
-        // Prices or availability changed: refresh the cart from the live menu.
         try {
           syncWithMenu(await api.getMenuItems());
         } catch {
           /* keep the original error */
         }
       }
-      setError(describeError(err, 'Failed to place order. Please try again.'));
-      setLoading(false);
+      setError(describeError(err, 'We could not place your order. Please try again.'));
+      setPlacing(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-background pb-6">
-     
-      <header className="bg-card border-b sticky top-0 z-40 shadow-sm">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 sm:py-4">
-          <div className="flex items-center gap-3 sm:gap-4">
-            <button
-              onClick={() => router.back()}
-              className="p-2 hover:bg-muted rounded-full transition-colors flex-shrink-0"
-            >
-              <ArrowLeft className="w-5 h-5 sm:w-6 sm:h-6" />
-            </button>
-            <div className="min-w-0">
-              <h1 className="font-serif text-lg sm:text-2xl font-bold text-foreground truncate">Checkout</h1>
-              <p className="text-xs sm:text-sm text-muted-foreground">Complete your order</p>
-            </div>
-          </div>
+    <div className="min-h-screen bg-background">
+      <header className="border-b bg-card">
+        <div className="container flex h-16 max-w-5xl items-center justify-between">
+          <Logo />
+          <p className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+            <Lock className="h-4 w-4" aria-hidden="true" /> Secure checkout
+          </p>
         </div>
       </header>
 
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 sm:py-8">
-        <div className="grid lg:grid-cols-2 gap-4 sm:gap-6">
-          
-          <div className="space-y-4 sm:space-y-6">
-            <div className="bg-card rounded-xl sm:rounded-2xl p-4 sm:p-6 shadow-elegant border border-border">
-              <h2 className="font-serif text-lg sm:text-2xl font-bold text-foreground mb-4 sm:mb-6">
-                Order Summary
-              </h2>
+      <main className="container max-w-5xl py-8 sm:py-10">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <ArrowLeft className="h-4 w-4" /> Back to menu
+        </Link>
+        <h1 className="mt-3 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">Checkout</h1>
 
-              <div className="space-y-3 sm:space-y-4 mb-4 sm:mb-6">
-                {cart.map((item) => (
-                  <div key={item.id} className="flex justify-between items-start pb-3 sm:pb-4 border-b border-border last:border-0 last:pb-0 gap-3">
-                    <div className="flex-1 min-w-0">
-                      <h3 className="font-semibold text-foreground text-sm sm:text-base truncate">{item.name}</h3>
-                      <p className="text-xs sm:text-sm text-muted-foreground">Qty: {item.quantity}</p>
-                    </div>
-                    <span className="font-semibold text-foreground text-sm sm:text-base whitespace-nowrap">
-                      ₹{(parseFloat(item.price) * item.quantity).toFixed(2)}
-                    </span>
-                  </div>
-                ))}
+        <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
+          <div className="space-y-5">
+            {closed && (
+              <Alert tone="warning" title="The kitchen is closed right now">
+                You can place your order once it reopens. Your cart is saved.
+              </Alert>
+            )}
+
+            <Section icon={MapPin} title="Pickup">
+              <p className="text-sm font-medium text-foreground">Campus Bites counter</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                We&apos;ll let you know the moment your order is ready. Show your order number at the counter.
+              </p>
+              <div className="mt-4 rounded-lg bg-muted/60 px-4 py-3 text-sm">
+                <span className="text-muted-foreground">Ordering as </span>
+                <span className="font-medium text-foreground">{user?.name}</span>
+                <span className="text-muted-foreground"> · {user?.email}</span>
               </div>
+            </Section>
 
-              <div className="space-y-2 sm:space-y-3 pt-3 sm:pt-4 border-t border-border">
-                <div className="flex justify-between text-sm sm:text-base text-muted-foreground">
-                  <span>Subtotal</span>
-                  <span>₹{subtotal.toFixed(2)}</span>
-                </div>
-                <div className="flex justify-between text-sm sm:text-base text-muted-foreground">
-                  <span>GST (5%)</span>
-                  <span>₹{gst.toFixed(2)}</span>
-                </div>
-                <div className="flex justify-between items-center pt-2 sm:pt-3 border-t border-border">
-                  <span className="font-bold text-base sm:text-xl text-foreground">Total</span>
-                  <span className="font-bold text-xl sm:text-3xl text-secondary">₹{total.toFixed(2)}</span>
-                </div>
-              </div>
-            </div>
-
-            
-            <div className="bg-card rounded-xl sm:rounded-2xl p-4 sm:p-6 shadow-elegant border border-border">
-              <h2 className="font-serif text-base sm:text-xl font-bold text-foreground mb-4 sm:mb-6">
-                Pickup Details
-              </h2>
-
-              <div className="space-y-3 sm:space-y-4">
-                <div>
-                  <p className="text-xs sm:text-sm text-muted-foreground mb-2">Ready for pickup in</p>
-                  <div className="flex items-center gap-2">
-                    <Clock className="w-4 h-4 sm:w-5 sm:h-5 text-secondary flex-shrink-0" />
-                    <span className="text-lg sm:text-2xl font-bold text-foreground">15-20 minutes</span>
-                  </div>
-                </div>
-
-                <div className="pt-3 sm:pt-4 border-t border-border">
-                  <p className="text-xs sm:text-sm text-muted-foreground mb-2">Pickup Location</p>
-                  <div className="flex items-start gap-2">
-                    <MapPin className="w-4 h-4 sm:w-5 sm:h-5 text-secondary mt-1 flex-shrink-0" />
-                    <div>
-                      <p className="font-semibold text-foreground text-sm sm:text-base">Campus Canteen - Counter #3</p>
-                      <p className="text-xs sm:text-sm text-muted-foreground mt-1">
-                        You'll receive a notification when ready
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          
-          <div className="space-y-4 sm:space-y-6">
-            <div className="bg-card rounded-xl sm:rounded-2xl p-4 sm:p-6 shadow-elegant border border-border">
-              <h2 className="font-serif text-lg sm:text-2xl font-bold text-foreground mb-4 sm:mb-6">
-                Payment Method
-              </h2>
-
-              <div className="space-y-3">
-                <label
-                  className={`flex items-center justify-between p-3 sm:p-4 rounded-lg sm:rounded-xl border-2 cursor-pointer transition-all ${
-                    paymentMethod === 'razorpay'
-                      ? 'border-secondary bg-secondary/5'
-                      : 'border-border hover:border-muted-foreground'
-                  }`}
+            <Section icon={CreditCard} title="Payment">
+              <div className="flex items-start gap-3 rounded-lg border-2 border-primary bg-primary-soft/60 p-4">
+                <span
+                  className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 border-primary"
+                  aria-hidden="true"
                 >
-                  <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
-                    <input
-                      type="radio"
-                      name="payment"
-                      value="razorpay"
-                      checked={paymentMethod === 'razorpay'}
-                      readOnly
-                      className="w-4 h-4 sm:w-5 sm:h-5 text-secondary accent-secondary flex-shrink-0"
-                    />
-                    <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-                      <div className="w-8 h-8 sm:w-10 sm:h-10 bg-gradient-to-br from-secondary to-secondary/80 rounded-lg flex items-center justify-center flex-shrink-0">
-                        <CreditCard className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="font-semibold text-foreground text-sm sm:text-base">Pay Online</p>
-                        <p className="text-xs text-muted-foreground hidden sm:block">Secure payment</p>
-                      </div>
-                    </div>
-                  </div>
-                  <span className="bg-secondary text-white text-xs font-semibold px-2 py-1 rounded-full whitespace-nowrap ml-2">
-                    Recommended
-                  </span>
-                </label>
-              </div>
-
-              {error && (
-                <div className="mt-3 sm:mt-4 p-3 bg-destructive/10 border border-destructive/20 rounded-lg">
-                  <p className="text-xs sm:text-sm text-destructive">{error}</p>
+                  <span className="h-2 w-2 rounded-full bg-primary" />
+                </span>
+                <div>
+                  <p className="text-sm font-semibold text-foreground">Demo payment</p>
+                  <p className="mt-0.5 text-sm text-muted-foreground">
+                    No card needed and nothing is charged. This project simulates the payment step.
+                  </p>
                 </div>
-              )}
-
-              <button
-                onClick={handlePlaceOrder}
-                disabled={loading}
-                className="w-full mt-4 sm:mt-6 bg-secondary text-secondary-foreground py-3 sm:py-4 rounded-lg sm:rounded-xl font-bold text-base sm:text-lg hover:opacity-90 transition-all shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {loading ? (
-                  <span className="flex items-center justify-center gap-2">
-                    <div className="animate-spin rounded-full h-4 w-4 sm:h-5 sm:w-5 border-2 border-white border-t-transparent"></div>
-                    Processing...
-                  </span>
-                ) : (
-                  `Place Order - ₹${total.toFixed(2)}`
-                )}
-              </button>
-
-              <div className="mt-3 sm:mt-4 flex items-center justify-center gap-2 text-xs text-muted-foreground">
-                <Lock className="w-3 h-3 sm:w-4 sm:h-4" />
-                <span>Secure ordering system</span>
               </div>
-            </div>
+            </Section>
           </div>
+
+          <aside className="rounded-xl border bg-card shadow-card lg:sticky lg:top-6">
+            <div className="flex items-center justify-between border-b px-5 py-4">
+              <h2 className="text-base font-semibold text-foreground">Order summary</h2>
+              <button type="button" onClick={editCart} className="text-sm font-semibold text-primary hover:underline">
+                Edit
+              </button>
+            </div>
+            <ul className="max-h-[320px] divide-y overflow-y-auto px-5">
+              {cart.map((item) => (
+                <li key={item.id} className="flex items-center gap-3 py-3">
+                  <FoodImage src={item.imageUrl} alt="" className="h-12 w-12 shrink-0 rounded-lg" iconClassName="h-4 w-4" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-foreground">{item.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {item.quantity} × {formatPrice(item.price)}
+                    </p>
+                  </div>
+                  <p className="text-sm font-medium tabular-nums text-foreground">
+                    {formatPrice(Number(item.price) * item.quantity)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+            <div className="space-y-4 border-t px-5 py-4">
+              <dl className="space-y-1.5 text-sm">
+                <div className="flex justify-between text-muted-foreground">
+                  <dt>Subtotal · {pluralize(getCartCount(), 'item')}</dt>
+                  <dd className="tabular-nums">{formatPrice(subtotal)}</dd>
+                </div>
+                <div className="flex justify-between text-muted-foreground">
+                  <dt>GST (5%)</dt>
+                  <dd className="tabular-nums">{formatPrice(tax)}</dd>
+                </div>
+                <div className="flex justify-between border-t pt-3 text-base font-semibold text-foreground">
+                  <dt>Total</dt>
+                  <dd className="tabular-nums">{formatPrice(total)}</dd>
+                </div>
+              </dl>
+              {error && <Alert tone="destructive">{error}</Alert>}
+              <Button size="lg" className="w-full" onClick={placeOrder} loading={placing} disabled={closed}>
+                {placing ? 'Placing your order' : `Place order · ${formatPrice(total)}`}
+              </Button>
+              <p className="flex items-center justify-center gap-1.5 text-center text-xs text-muted-foreground">
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Prices are confirmed by the kitchen
+                before your order is placed.
+              </p>
+            </div>
+          </aside>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

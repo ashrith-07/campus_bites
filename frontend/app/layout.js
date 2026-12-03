@@ -2,23 +2,21 @@ import { Inter } from 'next/font/google';
 import './globals.css';
 import Providers from '@/components/Providers';
 
-const inter = Inter({ subsets: ['latin'], display: 'swap' });
+const inter = Inter({ subsets: ['latin'], display: 'swap', variable: '--font-sans' });
 
-// The layout is a Server Component again, so pages get real <title> and
-// meta tags (the old 'use client' layout could not export metadata).
 export const metadata = {
-  title: { default: 'Campus Bites — Order food on campus', template: '%s · Campus Bites' },
-  description: 'Order from your campus kitchen, track it live, and pick it up hot.',
+  title: { default: 'Campus Bites · Order ahead on campus', template: '%s · Campus Bites' },
+  description: 'Order from the campus kitchen, follow your order live, and pick it up when it is ready.',
 };
 
 export const viewport = {
-  themeColor: '#ffffff',
+  themeColor: '#fbfaf8',
 };
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en">
-      <body className={inter.className}>
+    <html lang="en" className={inter.variable}>
+      <body className="min-h-screen font-sans">
         <Providers>{children}</Providers>
       </body>
     </html>

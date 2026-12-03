@@ -1,113 +1,116 @@
 'use client';
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { useAuth } from '@/contexts/AuthContext';
+
+import { Suspense, useState } from 'react';
 import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useAuth } from '@/contexts/AuthContext';
+import { Button } from '@/components/ui/button';
+import { Field, Input } from '@/components/ui/field';
+import { PasswordInput } from '@/components/ui/password-input';
+import { Alert } from '@/components/ui/feedback';
+import { safeNext } from '@/lib/navigation';
+
+const MIN_PASSWORD = 8;
 
 export default function SignupPage() {
+  return (
+    <Suspense fallback={null}>
+      <SignupForm />
+    </Suspense>
+  );
+}
+
+function SignupForm() {
   const router = useRouter();
+  const next = safeNext(useSearchParams().get('next'));
   const { signup } = useAuth();
-  const [formData, setFormData] = useState({ name: '', email: '', password: '' });
+  const [form, setForm] = useState({ name: '', email: '', password: '' });
+  const [errors, setErrors] = useState({});
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const validate = () => {
+    const found = {};
+    if (form.name.trim().length < 2) found.name = 'Enter your name (at least 2 characters).';
+    if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) found.email = 'Enter a valid email address.';
+    if (form.password.length < MIN_PASSWORD) found.password = `Use at least ${MIN_PASSWORD} characters.`;
+    setErrors(found);
+    return Object.keys(found).length === 0;
+  };
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
     setError('');
+    if (!validate()) return;
     setLoading(true);
-
-    const result = await signup(formData.name, formData.email, formData.password);
-    if (result.success) router.push('/');
-    else setError(result.error);
-
+    const result = await signup(form.name.trim(), form.email.trim(), form.password);
+    if (result.success) {
+      router.replace(next || '/');
+      return;
+    }
+    setError(result.error || 'We could not create your account. Please try again.');
     setLoading(false);
   };
 
+  const set = (key) => (e) => {
+    setForm({ ...form, [key]: e.target.value });
+    if (errors[key]) setErrors({ ...errors, [key]: undefined });
+  };
+
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center px-4 py-8">
-      <div className="max-w-md w-full bg-card rounded-2xl p-8 shadow-elegant border border-border">
-        <div className="text-center mb-8">
-          <h1 className="font-serif text-3xl font-bold text-foreground mb-2">Join Campus Bites</h1>
-          <p className="text-muted-foreground">Create an account to start ordering delicious meals</p>
-        </div>
+    <div>
+      <h1 className="text-2xl font-bold tracking-tight text-foreground">Create your account</h1>
+      <p className="mt-1.5 text-sm text-muted-foreground">It takes less than a minute. Then order straight away.</p>
 
-        {error && (
-          <div className="mb-6 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
-            {error}
-          </div>
-        )}
+      {error && (
+        <Alert tone="destructive" className="mt-6">
+          {error}
+        </Alert>
+      )}
 
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div>
-            <label htmlFor="signup-name" className="block text-sm font-semibold text-foreground mb-2">
-              Full Name
-            </label>
-            <input
-              id="signup-name"
-              type="text"
-              value={formData.name}
-              onChange={(e) =>
-                setFormData({ ...formData, name: e.target.value })
-              }
-              placeholder="John Doe"
-              required
-              className="w-full px-4 py-3 border border-input rounded-lg focus:ring-2 focus:ring-secondary transition-elegant"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="signup-email" className="block text-sm font-semibold text-foreground mb-2">
-              Email
-            </label>
-            <input
-              id="signup-email"
+      <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
+        <Field label="Full name" error={errors.name}>
+          {(props) => (
+            <Input {...props} autoComplete="name" value={form.name} onChange={set('name')} placeholder="Asha Rao" />
+          )}
+        </Field>
+        <Field label="Email" error={errors.email}>
+          {(props) => (
+            <Input
+              {...props}
               type="email"
-              value={formData.email}
-              onChange={(e) =>
-                setFormData({ ...formData, email: e.target.value })
-              }
-              placeholder="your.email@university.edu"
-              required
-              className="w-full px-4 py-3 border border-input rounded-lg focus:ring-2 focus:ring-secondary transition-elegant"
+              autoComplete="email"
+              value={form.email}
+              onChange={set('email')}
+              placeholder="you@university.edu"
             />
-          </div>
-
-          <div>
-            <label htmlFor="signup-password" className="block text-sm font-semibold text-foreground mb-2">
-              Password
-            </label>
-            <input
-              id="signup-password"
-              type="password"
-              value={formData.password}
-              onChange={(e) =>
-                setFormData({ ...formData, password: e.target.value })
-              }
-              placeholder="••••••••"
-              required
-              className="w-full px-4 py-3 border border-input rounded-lg focus:ring-2 focus:ring-secondary transition-elegant"
+          )}
+        </Field>
+        <Field label="Password" error={errors.password} hint={`At least ${MIN_PASSWORD} characters.`}>
+          {(props) => (
+            <PasswordInput
+              {...props}
+              autoComplete="new-password"
+              value={form.password}
+              onChange={set('password')}
+              placeholder="Create a password"
             />
-          </div>
+          )}
+        </Field>
+        <Button type="submit" size="lg" className="w-full" loading={loading}>
+          {loading ? 'Creating account' : 'Create account'}
+        </Button>
+      </form>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full bg-secondary text-secondary-foreground py-3 rounded-xl font-bold text-lg hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {loading ? 'Creating Account...' : 'Create Account'}
-          </button>
-        </form>
-
-        <p className="text-center mt-6 text-muted-foreground">
-          Already have an account?{' '}
-          <Link
-            href="/auth/login"
-            className="text-secondary hover:underline transition-elegant"
-          >
-            Sign in
-          </Link>
-        </p>
-      </div>
+      <p className="mt-8 text-center text-sm text-muted-foreground">
+        Already have an account?{' '}
+        <Link
+          href={next ? `/auth/login?next=${encodeURIComponent(next)}` : '/auth/login'}
+          className="font-semibold text-primary hover:underline"
+        >
+          Sign in
+        </Link>
+      </p>
     </div>
   );
 }

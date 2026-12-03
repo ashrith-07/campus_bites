@@ -77,8 +77,8 @@ const setupMocks = async (page) => {
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify([
-        { id: 1, name: 'Test Pizza', price: '250', description: 'Delicious test pizza', imageUrl: '🍕', isEmoji: true, category: 'Pizza', popular: true },
-        { id: 2, name: 'Test Burger', price: '150', description: 'Juicy test burger', imageUrl: '🍔', isEmoji: true, category: 'Burger' }
+        { id: 1, name: 'Test Pizza', price: '250', description: 'Delicious test pizza', imageUrl: null, stock: 20, isAvailable: true, category: 'Pizza', popular: true },
+        { id: 2, name: 'Test Burger', price: '150', description: 'Juicy test burger', imageUrl: null, stock: 20, isAvailable: true, category: 'Burger' }
       ]),
     });
   });
@@ -90,7 +90,7 @@ const setupMocks = async (page) => {
     const email = body?.email;
 
     // Simulate duplicate email error for the known seeded user.
-    if (email === 'student@gmail.com') {
+    if (email === 'demo.student@campusbites.app') {
       await route.fulfill({
         status: 400,
         contentType: 'application/json',
@@ -116,7 +116,7 @@ const setupMocks = async (page) => {
     const password = body?.password;
 
     // Only accept the known credentials in tests.
-    if (email === 'student@gmail.com' && password === 'student123') {
+    if (email === 'demo.student@campusbites.app' && password === 'DemoStudent@123') {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -142,7 +142,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 // ══════════════════════════════════════════════════════════════════════════════
-test.describe("🏠 Home Page – Guest View", () => {
+test.describe("Home Page – Guest View", () => {
   test("loads the home page and shows menu items", async ({ page }) => {
     const response = await page.goto(BASE);
 
@@ -175,7 +175,7 @@ test.describe("🏠 Home Page – Guest View", () => {
 });
 
 // ══════════════════════════════════════════════════════════════════════════════
-test.describe("📝 Sign-Up Flow", () => {
+test.describe("Sign-Up Flow", () => {
   test("successfully registers a new user", async ({ page }) => {
     await page.goto(`${BASE}/auth/signup`);
 
@@ -217,8 +217,8 @@ test.describe("📝 Sign-Up Flow", () => {
 
     // Use a known seeded user so the signup attempt fails due to duplication.
     const nameOk = await fillInput(page, /name/i, "John Doe", NAME);
-    const emailOk = await fillInput(page, /email/i, "your.email@university.edu", "student@gmail.com");
-    const passOk = await fillInput(page, /password/i, "••••••••", "anypass");
+    const emailOk = await fillInput(page, /email/i, "your.email@university.edu", "demo.student@campusbites.app");
+    const passOk = await fillInput(page, /password/i, "••••••••", "AnyPass@1234");
 
     if (!nameOk || !emailOk || !passOk) {
       // If the signup form isn't available, just ensure the page renders.
@@ -235,7 +235,7 @@ test.describe("📝 Sign-Up Flow", () => {
 });
 
 // ══════════════════════════════════════════════════════════════════════════════
-test.describe("🔐 Login Flow", () => {
+test.describe("Login Flow", () => {
   test("logs in with valid credentials and lands on home", async ({ page }) => {
     await page.goto(`${BASE}/auth/login`);
 
@@ -245,8 +245,8 @@ test.describe("🔐 Login Flow", () => {
       return;
     }
 
-    const emailOk = await fillInput(page, /email/i, "your.email@university.edu", "student@gmail.com");
-    const passOk = await fillInput(page, /password/i, "••••••••", "student123");
+    const emailOk = await fillInput(page, /email/i, "your.email@university.edu", "demo.student@campusbites.app");
+    const passOk = await fillInput(page, /password/i, "••••••••", "DemoStudent@123");
 
     if (!emailOk || !passOk) {
       // If the login fields aren't visible, just confirm the page rendered.
@@ -307,15 +307,15 @@ const mockMenuAPI = async (page) => {
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify([
-        { id: 1, name: 'Test Pizza', price: '250', description: 'Delicious test pizza', imageUrl: '🍕', isEmoji: true, category: 'Pizza', popular: true },
-        { id: 2, name: 'Test Burger', price: '150', description: 'Juicy test burger', imageUrl: '🍔', isEmoji: true, category: 'Burger' }
+        { id: 1, name: 'Test Pizza', price: '250', description: 'Delicious test pizza', imageUrl: null, stock: 20, isAvailable: true, category: 'Pizza', popular: true },
+        { id: 2, name: 'Test Burger', price: '150', description: 'Juicy test burger', imageUrl: null, stock: 20, isAvailable: true, category: 'Burger' }
       ])
     });
   });
 };
 
 // ══════════════════════════════════════════════════════════════════════════════
-test.describe("🛒 Add to Cart → Checkout Flow", () => {
+test.describe("Add to Cart → Checkout Flow", () => {
   test.beforeEach(async ({ page }) => {
     await ensureLoggedIn(page);
     await mockMenuAPI(page);
@@ -353,7 +353,7 @@ test.describe("🛒 Add to Cart → Checkout Flow", () => {
     await addBtn.click({ force: true });
 
     // Open the cart sidebar to access the checkout button.
-    await page.getByRole("button", { name: /cart/i }).click();
+    await page.getByRole("button", { name: /^cart/i }).click();
 
     const checkoutBtn = page.getByRole("button", { name: /checkout|proceed/i });
     await checkoutBtn.waitFor({ timeout: 5000 });
@@ -368,12 +368,12 @@ test.describe("🛒 Add to Cart → Checkout Flow", () => {
 });
 
 // ══════════════════════════════════════════════════════════════════════════════
-test.describe("📦 Order Tracking Page", () => {
+test.describe("Order Tracking Page", () => {
   test("order-tracking page loads without crashing", async ({ page }) => {
     await page.goto(`${BASE}/auth/login`);
 
-    const emailOk = await fillInput(page, /email/i, "your.email@university.edu", "student@gmail.com");
-    const passOk = await fillInput(page, /password/i, "••••••••", "student123");
+    const emailOk = await fillInput(page, /email/i, "your.email@university.edu", "demo.student@campusbites.app");
+    const passOk = await fillInput(page, /password/i, "••••••••", "DemoStudent@123");
     if (!emailOk || !passOk) {
       test.skip(true, 'Login form not available in this environment');
     }
@@ -397,8 +397,8 @@ test.describe("📦 Order Tracking Page", () => {
     if (hasTrackHeading) {
       await expect(trackHeading).toBeVisible({ timeout: 8000 });
     } else {
-      // If we redirect back to home (no orderId), ensure the app still loads.
-      await expect(page).toHaveURL(/\/$/, { timeout: 8000 });
+      // Without an orderId the page sends you to your order list.
+      await expect(page).toHaveURL(/\/profile/, { timeout: 8000 });
     }
   });
 });

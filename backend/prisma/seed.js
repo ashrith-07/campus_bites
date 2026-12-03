@@ -23,7 +23,7 @@ const DEMO_ACCOUNTS = [
 ];
 
 async function main() {
-  console.log('🌱 Starting seed...');
+  console.log('Starting seed...');
 
   try {
     if (RESET) {
@@ -95,7 +95,7 @@ async function main() {
         description: 'Smoky grilled chicken with special garlic mayo and fresh vegetables',
         price: 180.00,
         category: 'Rolls',
-        imageUrl: 'https://images.unsplash.com/photo-1593504049359-74330189a345?w=800&q=80',
+        imageUrl: 'https://images.unsplash.com/photo-1571331421405-51b8feea1033?w=800&q=80',
         stock: 12,
         isAvailable: true,
         popular: true
@@ -167,7 +167,7 @@ async function main() {
         description: 'Soft, warm milk dumplings soaked in rose-cardamom sugar syrup (2 pcs)',
         price: 80.00,
         category: 'Desserts',
-        imageUrl: 'https://images.unsplash.com/photo-1589647363585-f4a7d3877b10?w=800&q=80',
+        imageUrl: 'https://images.unsplash.com/photo-1593701461250-d7b22dfd3a77?w=800&q=80',
         stock: 20,
         isAvailable: true,
         popular: true
@@ -187,7 +187,7 @@ async function main() {
         description: 'Creamy cheesecake with graham cracker crust and berry compote',
         price: 200.00,
         category: 'Desserts',
-        imageUrl: 'https://images.unsplash.com/photo-1533134486753-c833f0ed4866?w=800&q=80',
+        imageUrl: 'https://images.unsplash.com/photo-1687030047985-9e7fff0739b6?w=800&q=80',
         stock: 8,
         isAvailable: true,
         popular: false
@@ -249,7 +249,7 @@ async function main() {
         description: 'Crispy fries topped with melted cheese, bacon bits, and jalapeños',
         price: 140.00,
         category: 'Snacks',
-        imageUrl: 'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?w=800&q=80',
+        imageUrl: 'https://images.unsplash.com/photo-1639744210631-209fce3e256c?w=800&q=80',
         stock: 30,
         isAvailable: true,
         popular: true
@@ -279,7 +279,7 @@ async function main() {
         description: 'Spicy buffalo wings with blue cheese dip and celery sticks (8 pcs)',
         price: 280.00,
         category: 'Snacks',
-        imageUrl: 'https://images.unsplash.com/photo-1608039829572-78524f79c4c7?w=800&q=80',
+        imageUrl: 'https://images.unsplash.com/photo-1571488470773-fed9fb525b6c?w=800&q=80',
         stock: 15,
         isAvailable: true,
         popular: false
@@ -290,7 +290,7 @@ async function main() {
         description: 'Fettuccine in rich parmesan cream sauce with grilled chicken',
         price: 260.00,
         category: 'Pasta',
-        imageUrl: 'https://images.unsplash.com/photo-1621996346565-e3dbc646d9a9?w=800&q=80',
+        imageUrl: 'https://images.unsplash.com/photo-1645112411341-6c4fd023714a?w=800&q=80',
         stock: 12,
         isAvailable: true,
         popular: true
@@ -300,7 +300,7 @@ async function main() {
         description: 'Spicy tomato sauce with garlic, chili flakes, and fresh basil',
         price: 220.00,
         category: 'Pasta',
-        imageUrl: 'https://images.unsplash.com/photo-1473093295043-cdd812d0e601?w=800&q=80',
+        imageUrl: 'https://images.unsplash.com/photo-1621996346565-e3dbc646d9a9?w=800&q=80',
         stock: 15,
         isAvailable: true,
         popular: false
@@ -348,8 +348,8 @@ async function main() {
       orderBy: { category: 'asc' }
     });
     
-    console.log(`\n📊 Total items in database: ${allItems.length}`);
-    console.log('\n📋 Menu Items by Category:');
+    console.log(`\nTotal items in database: ${allItems.length}`);
+    console.log('\nMenu Items by Category:');
     
     const categories = [...new Set(allItems.map(item => item.category))];
     categories.forEach(category => {
@@ -357,13 +357,13 @@ async function main() {
       allItems
         .filter(item => item.category === category)
         .forEach(item => {
-          console.log(`    • ${item.name} - ₹${item.price} ${item.popular ? '⭐' : ''}`);
+          console.log(`    • ${item.name} - ₹${item.price} ${item.popular ? "(popular)" : ""}`);
         });
     });
     
-    console.log('\n🎉 Seed completed successfully!');
+    console.log('\nSeed completed successfully!');
       } catch (error) {
-    console.error('\n❌ Error during seed:');
+    console.error('\nError during seed:');
     console.error('Error name:', error.name);
     console.error('Error message:', error.message);
     if (error.code) console.error('Error code:', error.code);
@@ -373,10 +373,10 @@ async function main() {
 
 main()
   .catch((e) => {
-    console.error('❌ Seed failed with error:', e);
+    console.error('Seed failed with error:', e);
     process.exit(1);
   })
   .finally(async () => {
-    console.log('\n🔌 Disconnecting from database...');
+    console.log('\nDisconnecting from database...');
     await prisma.$disconnect();
   });
