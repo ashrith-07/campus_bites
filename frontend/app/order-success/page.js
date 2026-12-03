@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useCart } from '@/contexts/CartContext';
+import { api, describeError } from '@/lib/api';
 
 function OrderSuccessContent() {
   const router = useRouter();
@@ -27,18 +28,10 @@ function OrderSuccessContent() {
 
   const fetchOrderDetails = async () => {
     try {
-      const token = localStorage.getItem('token');
-      const BASE = process.env.NEXT_PUBLIC_API_URL || '/api/backend';
-      const response = await fetch(`${BASE}/orders/${orderId}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-
-      if (!response.ok) throw new Error('Failed to fetch order details');
-      const data = await response.json();
+      const data = await api.getOrder(orderId);
       setOrder(data.order);
     } catch (err) {
-      setError('Failed to load order details');
-      console.error(err);
+      setError(describeError(err, 'Failed to load order details'));
     } finally {
       setLoading(false);
     }

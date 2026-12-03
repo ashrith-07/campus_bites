@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, Package, Clock, CheckCircle, XCircle } from 'lucide-react';
 import Link from 'next/link';
 import { usePusher as useSocket } from '@/contexts/PusherContext';
+import { api, describeError } from '@/lib/api';
 
 
 function OrderTrackingContent() {
@@ -42,22 +43,10 @@ function OrderTrackingContent() {
 
   const fetchOrderDetails = async () => {
     try {
-      const token = localStorage.getItem('token');
-      const API_URL = process.env.NEXT_PUBLIC_API_URL || '/api/backend';
-      
-      const response = await fetch(`${API_URL}/orders/${orderId}`, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-
-      if (!response.ok) throw new Error('Failed to fetch order details');
-
-      const data = await response.json();
+      const data = await api.getOrder(orderId);
       setOrder(data.order);
     } catch (err) {
-      setError('Failed to load order details');
-      console.error(err);
+      setError(describeError(err, 'Failed to load order details'));
     } finally {
       setLoading(false);
     }

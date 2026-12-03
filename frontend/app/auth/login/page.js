@@ -1,13 +1,29 @@
 'use client';
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
+import { safeNext } from '@/lib/navigation';
 import Link from 'next/link';
 
+// Optional public demo account, shown only when both are configured.
+const DEMO_EMAIL = process.env.NEXT_PUBLIC_DEMO_VENDOR_EMAIL;
+const DEMO_PASSWORD = process.env.NEXT_PUBLIC_DEMO_VENDOR_PASSWORD;
+
 export default function LoginPage() {
+  // useSearchParams needs a Suspense boundary in the App Router.
+  return (
+    <Suspense fallback={null}>
+      <LoginForm />
+    </Suspense>
+  );
+}
+
+function LoginForm() {
   const router = useRouter();
-  const { login } = useAuth();
+  const searchParams = useSearchParams();
+  const next = safeNext(searchParams.get('next'));
+  const { login, sessionExpired } = useAuth();
   const [formData, setFormData] = useState({
     email: '',
     password: ''
@@ -23,11 +39,9 @@ export default function LoginPage() {
     const result = await login(formData.email, formData.password);
 
     if (result.success) {
-      if (result.user.role === 'VENDOR') {
-        router.push('/vendor');
-      } else {
-        router.push('/');
-      }
+      // Back to where the user was (e.g. checkout), else their home screen.
+      router.replace(next || (result.user.role === 'VENDOR' ? '/vendor' : '/'));
+      return;
     } else {
       setError(result.error || 'Login failed');
     }
@@ -38,8 +52,8 @@ export default function LoginPage() {
   
   const fillDemoCredentials = () => {
     setFormData({
-      email: 'vendor@gmail.com',
-      password: 'Vendor123!'
+      email: DEMO_EMAIL,
+      password: DEMO_PASSWORD
     });
   };
 
@@ -51,7 +65,13 @@ export default function LoginPage() {
           <p className="text-muted-foreground">Sign in to your account to continue ordering</p>
         </div>
 
-     
+        {sessionExpired && !error && (
+          <div role="status" className="mb-4 p-3 bg-secondary/10 border border-secondary/30 rounded-lg">
+            <p className="text-sm text-foreground">Your session expired. Please log in again to continue.</p>
+          </div>
+        )}
+
+        {DEMO_EMAIL && DEMO_PASSWORD && (
         <div className="mb-6 p-4 bg-gradient-to-r from-secondary/10 to-secondary/5 border-2 border-secondary/30 rounded-xl">
           <div className="flex items-start gap-3">
             <div className="flex-shrink-0 w-8 h-8 bg-secondary rounded-full flex items-center justify-center">
@@ -65,11 +85,11 @@ export default function LoginPage() {
               <div className="bg-background/50 rounded-lg p-2 mb-2 font-mono text-xs">
                 <div className="flex items-center gap-2 mb-1">
                   <span className="text-muted-foreground">Email:</span>
-                  <span className="text-foreground font-semibold">vendor@gmail.com</span>
+                  <span className="text-foreground font-semibold">{DEMO_EMAIL}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-muted-foreground">Pass:</span>
-                  <span className="text-foreground font-semibold">Vendor123!</span>
+                  <span className="text-foreground font-semibold">{DEMO_PASSWORD}</span>
                 </div>
               </div>
               <button
@@ -82,6 +102,7 @@ export default function LoginPage() {
             </div>
           </div>
         </div>
+        )}
 
         {error && (
           <div className="mb-4 p-3 bg-destructive/10 border border-destructive/20 rounded-lg">

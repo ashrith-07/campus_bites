@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
+import { loginUrl } from '@/lib/navigation';
 import { usePusher as useSocket } from '@/contexts/PusherContext';
 import { Package, ChefHat, BarChart3, LogOut, ArrowLeft, Menu, X } from 'lucide-react';
 import Link from 'next/link';
@@ -18,7 +19,7 @@ export default function VendorDashboard() {
   useEffect(() => {
     if (authLoading) return;
     if (!token) {
-      router.push('/auth/login');
+      router.replace(loginUrl());
       return;
     }
     if (user && user.role !== 'VENDOR') {
@@ -32,26 +33,11 @@ export default function VendorDashboard() {
     updateStoreStatus(newStatus);
     
     try {
-      const API_URL = process.env.NEXT_PUBLIC_API_URL || '/api/backend';
-      const response = await fetch(`${API_URL}/store/status`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({ isOpen: newStatus })
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        updateStoreStatus(data.isOpen);
-      } else {
-        updateStoreStatus(!newStatus);
-        alert('Failed to update store status');
-      }
+      const data = await api.setStoreStatus(newStatus);
+      updateStoreStatus(data.isOpen);
     } catch (error) {
       updateStoreStatus(!newStatus);
-      alert('Failed to update store status');
+      if (error.status !== 401) alert(describeError(error, 'Failed to update store status'));
     }
   };
 
@@ -490,8 +476,6 @@ function MenuManagement({ token }) {
     stock: ''
   });
 
-  const API_URL = process.env.NEXT_PUBLIC_API_URL || '/api/backend';
-
   useEffect(() => {
     fetchMenuItems();
   }, []);
@@ -545,26 +529,12 @@ function MenuManagement({ token }) {
 
     setUploading(true);
     try {
-      const formData = new FormData();
-      formData.append('image', imageFile);
-
-      const response = await fetch(`${API_URL}/upload/image`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        },
-        body: formData
-      });
-
-      if (!response.ok) {
-        throw new Error('Image upload failed');
-      }
-
-      const data = await response.json();
+      const data = await api.uploadImage(imageFile);
       return data.imageUrl || data.url;
     } catch (error) {
-      console.error('Error uploading image:', error);
-      alert('Failed to upload image. Proceeding without image.');
+      if (error.status !== 401) {
+        alert(`${describeError(error, 'Image upload failed')} Saving without the new image.`);
+      }
       return null;
     } finally {
       setUploading(false);
@@ -935,21 +905,20 @@ function StatusOverview({ token }) {
 
   const fetchStats = async () => {
     try {
-      const BASE3 = process.env.NEXT_PUBLIC_API_URL || '/api/backend';
-      const response = await fetch(`${BASE3}/orders`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      const data = await response.json();
+      const data = await api.getOrders({ limit: 200 });
       const orders = data.orders || [];
+      // The revenue card is labelled "Today's Revenue", so only count today.
+      const today = new Date().toDateString();
+      const completedToday = orders.filter(
+        (o) => o.status === 'COMPLETED' && new Date(o.createdAt).toDateString() === today,
+      );
 
       const stats = {
         pending: orders.filter(o => o.status === 'PENDING').length,
         processing: orders.filter(o => o.status === 'PROCESSING').length,
         ready: orders.filter(o => o.status === 'READY').length,
-        completed: orders.filter(o => o.status === 'COMPLETED').length,
-        totalRevenue: orders
-          .filter(o => o.status === 'COMPLETED')
-          .reduce((sum, o) => sum + parseFloat(o.total), 0)
+        completed: completedToday.length,
+        totalRevenue: completedToday.reduce((sum, o) => sum + Number(o.total), 0)
       };
 
       setStats(stats);

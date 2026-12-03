@@ -51,6 +51,17 @@ const fillInput = async (page, labelRegex, placeholder, value) => {
 };
 
 const setupMocks = async (page) => {
+  // Tests use unsigned tokens, which a real backend rejects with 401 (and the
+  // app treats 401 as "session expired"). Decline real-time channel auth with
+  // 403 instead so Pusher, when configured, can't sign the test user out.
+  await page.route('**/api/pusher/auth', async (route) => {
+    await route.fulfill({
+      status: 403,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: 'Real-time disabled in tests' }),
+    });
+  });
+
   // Keep the store open so tests never depend on the live store status.
   await page.route('**/api/store/status', async (route) => {
     await route.fulfill({

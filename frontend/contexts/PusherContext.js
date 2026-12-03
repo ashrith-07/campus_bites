@@ -93,6 +93,7 @@ export function PusherProvider({ children }) {
               headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
               body: JSON.stringify({ socket_id: socketId, channel_name: channelName }),
             });
+            if (res.status === 401) window.dispatchEvent(new CustomEvent('auth:expired'));
             if (!res.ok) throw new Error(`Channel authorization failed (${res.status})`);
             callback(null, await res.json());
           } catch (error) {

@@ -3,6 +3,8 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
+import { loginUrl } from '@/lib/navigation';
+import { api } from '@/lib/api';
 import { User, Mail, ShoppingBag, LogOut, ChevronRight, ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
 
@@ -17,7 +19,7 @@ export default function ProfilePage() {
     if (authLoading) return;
     
     if (!token) {
-      router.push('/auth/login');
+      router.replace(loginUrl());
       return;
     }
 
@@ -26,16 +28,7 @@ export default function ProfilePage() {
 
   const fetchOrders = async () => {
     try {
-      const BASE = process.env.NEXT_PUBLIC_API_URL || '/api/backend';
-      const response = await fetch(`${BASE}/orders`, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-
-      if (!response.ok) throw new Error('Failed to fetch orders');
-
-      const data = await response.json();
+      const data = await api.getOrders();
       setOrders(data.orders || []);
     } catch (error) {
       console.error('Error fetching orders:', error);

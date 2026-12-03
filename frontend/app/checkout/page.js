@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { ArrowLeft, CreditCard, Clock, Lock, MapPin } from 'lucide-react';
 import { useCart } from '@/contexts/CartContext';
 import { useAuth } from '@/contexts/AuthContext';
+import { loginUrl } from '@/lib/navigation';
 import { api, describeError } from '@/lib/api';
 
 export default function CheckoutPage() {
@@ -19,7 +20,7 @@ export default function CheckoutPage() {
   useEffect(() => {
     if (authLoading) return;
     if (!token) {
-      router.push('/auth/login');
+      router.replace(loginUrl());
       return;
     }
     if (cart.length === 0 && !orderPlacedRef.current) {
